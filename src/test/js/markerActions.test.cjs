@@ -99,7 +99,8 @@ test('all marker types attach the corresponding exported shadow without moving t
     context.createPlayerMarker({name: 'Alex', icon: 'Alex.png', worldPos: pos}, [1, 2], layer);
     assert.deepEqual(markers.map(marker => marker.options.icon.shadowUrl), files.map(file => layer.markerShadows[file]));
     for (const [index, marker] of markers.entries()) {
-        const expected = index === 3 ? [20, 24, 30, 36] : index === 8 ? [21, 25, 31, 37] : [17, 20, 27, 32];
+        // Player figures without a loaded image default to 1:2, so a 20px wide icon centred on the shadow.
+        const expected = index === 3 ? [20, 24, 30, 36] : index === 8 ? [11, 25, 31, 37] : [17, 20, 27, 32];
         assert.deepEqual([...marker.options.icon.iconAnchor, ...marker.options.icon.shadowAnchor], expected);
         assert.deepEqual(marker.point, [1, 2]);
     }

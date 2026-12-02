@@ -62,20 +62,24 @@ class MapLocalizationTest {
 
 	@Test
 	void combinesSourcesPerKeyAndExportsOnlyUsedKeys() throws Exception {
+		String icon = Character.toString(0xf0151);
 		Path jar = zip("client.jar", "en_us.json", """
-				{"item.minecraft.apple":"Apple","container.inventory":"Inventory","container.enderchest":"Ender Chest",
+				{"item.minecraft.apple":"Apple","item.minecraft.bread":"Bread","container.inventory":"Inventory","container.enderchest":"Ender Chest",
 				 "unused":"Not exported"}
 				""");
 		Path pack = zip("pack.zip", "ja_jp.json", """
-				{"item.minecraft.apple":"リンゴ","container.inventory":"持ち物","container.enderchest":27}
-				""");
+				{"item.minecraft.apple":"パックのリンゴ","item.minecraft.bread":"パックのパン %s",
+				 "container.inventory":"持ち物","container.enderchest":27}
+				""".formatted(icon));
 		Path file = Files.writeString(directory.resolve("locale.json"), """
 				{"item.minecraft.apple":"青リンゴ","tectonicus.title":"地図","unused":"Not exported"}
 				""");
 		Configuration config = new Configuration();
 		config.setMapLocale("ja_jp");
 		config.setMapLocaleFile(file.toFile());
-		byte[] language = "{\"item.minecraft.apple\":\"リンゴ\"}".getBytes(StandardCharsets.UTF_8);
+		byte[] language = """
+				{"item.minecraft.apple":"リンゴ","item.minecraft.bread":"パン","container.chest":"チェスト"}
+				""".getBytes(StandardCharsets.UTF_8);
 		String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(language));
 		String index = "{\"objects\":{\"minecraft/lang/ja_jp.json\":{\"hash\":\"" + hash + "\"}}}";
 		String indexUrl = "https://piston-meta.mojang.com/v1/packages/test/34.json";
@@ -90,11 +94,14 @@ class MapLocalizationTest {
 		try {
 			var assets = new WorldViewerAssets();
 			assets.addItem("minecraft:apple", null, false, null, null, null);
+			assets.addItem("minecraft:bread", null, false, null, null, null);
 			var cached = new MinecraftLanguageAssets(directory, uri -> fail("Unexpected network request: " + uri));
-			assets.write(zip, MapLocalization.load(config, cached), "World0", directory, directory, false);
+			assets.write(zip, MapLocalization.load(config, cached), "World0", directory, directory, false, false);
 			String script = Files.readString(directory.resolve("localizations.js"));
-			assertTrue(script.contains("リンゴ"));
-			assertFalse(script.contains("青リンゴ"));
+			assertTrue(script.contains("青リンゴ"));
+			assertFalse(script.contains("パックのリンゴ"));
+			assertTrue(script.contains("パックのパン " + icon));
+			assertTrue(script.contains("チェスト"));
 			assertTrue(script.contains("持ち物"));
 			assertTrue(script.contains("Ender Chest"));
 			assertTrue(script.contains("地図"));
@@ -109,13 +116,13 @@ class MapLocalizationTest {
 				return uri.toString().equals(indexUrl) ? index.getBytes(StandardCharsets.UTF_8) : language;
 			});
 			var localization = MapLocalization.load(config, remote);
-			assets.write(zip, localization, "World0", directory, directory, false);
-			assertTrue(Files.readString(directory.resolve("localizations.js")).contains("リンゴ"));
-			assets.write(zip, localization, "World1", directory, directory, false);
+			assets.write(zip, localization, "World0", directory, directory, false, false);
+			assertTrue(Files.readString(directory.resolve("localizations.js")).contains("パックのパン " + icon));
+			assets.write(zip, localization, "World1", directory, directory, false, false);
 			assertEquals(List.of(indexUrl, "https://resources.download.minecraft.net/" + hash.substring(0, 2) + "/" + hash), requests);
 
 			var offline = new MinecraftLanguageAssets(directory, uri -> { throw new IOException("Offline"); });
-			assets.write(zip, MapLocalization.load(config, offline), "World0", directory, directory, false);
+			assets.write(zip, MapLocalization.load(config, offline), "World0", directory, directory, false, false);
 			assertTrue(Files.readString(directory.resolve("localizations.js")).contains("青リンゴ"));
 
 			Files.delete(directory.resolve("client.json"));
@@ -166,7 +173,7 @@ class MapLocalizationTest {
 		try (var assets = new ZipStack(jar.toFile(), List.of(pack.toFile()), List.of())) {
 			var localization = MapLocalization.load(config, new MinecraftLanguageAssets(directory, uri -> fail("Unexpected download " + uri)));
 			assertEquals(Map.of("container.chest", "Coffre spécial=1"), localization.minecraftTranslations(assets));
-			new WorldViewerAssets().write(assets, localization, "World0", directory, directory, false);
+			new WorldViewerAssets().write(assets, localization, "World0", directory, directory, false, false);
 			String script = Files.readString(directory.resolve("localizations.js"));
 			assertTrue(script.contains("Coffre spécial=1"));
 			assertTrue(script.contains("Grand coffre"));
@@ -184,7 +191,7 @@ class MapLocalizationTest {
 		config.setMapLocale("fr_fr");
 		try (var assets = new ZipStack(jar.toFile(), List.of(high.toFile(), low.toFile()), List.of())) {
 			var localization = MapLocalization.load(config, new MinecraftLanguageAssets(directory, uri -> fail("Unexpected download " + uri)));
-			new WorldViewerAssets().write(assets, localization, "World0", directory, directory, false);
+			new WorldViewerAssets().write(assets, localization, "World0", directory, directory, false, false);
 			String script = Files.readString(directory.resolve("localizations.js"));
 			assertTrue(script.contains("Haut double"));
 			assertFalse(script.contains("Bas double"));

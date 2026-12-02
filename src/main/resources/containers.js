@@ -30,7 +30,14 @@ function loadViewerScript(url) {
 
 function worldMaskUrl(filename, layer = activeBaseLayer) {
     if (isLocalMap()) return worldMasks.get(layer?.worldId)?.[filename];
+    if (filename === 'Font.png' && worldLocalizations.get(layer?.worldId)?.hasFont === false) return;
     return worldImageUrl(filename, layer);
+}
+
+function fontMaskUrl(filename, layer = activeBaseLayer) {
+    const url = worldMaskUrl(filename, layer);
+    const base = globalThis.document?.baseURI;
+    return url && base ? new URL(url, base).href : url;
 }
 
 const hiddenEnchantmentLevels = [
@@ -306,6 +313,23 @@ function intToRoman(num) {
     return roman;
 }
 
+const charMap = ' !"#$%&\'()*+,-./' +
+                '0123456789:;<=>?' +
+                '@ABCDEFGHIJKLMNO' +
+                'PQRSTUVWXYZ[\\]^_' +
+                '`abcdefghijklmno' +
+                'pqrstuvwxyz{|}~';
+const charWidths = ['', '!\',.:;i|', '`l', '"()*I[]t()', '<>fk'];
+
+function findCharacterRowAndColumn(char) {
+    const index = charMap.indexOf(char);
+    
+    const col = index % 16;
+    const row = Math.floor(index / 16 + 2); // +2 because 1st 2 lines are empty
+    
+    return [col, row];
+}
+
 function minecraftTextColor(rgb) {
     if (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff) return null;
     return '#' + rgb.toString(16).padStart(6, '0');
@@ -337,7 +361,7 @@ function minecraftTextRuns(text, colors) {
                     : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[(char.codePointAt(0) + index) % 36]).join('')
                 : plain;
             formatted.push({text: visible, plain, color: legacyColor ?? run.color,
-                classes: [...formats].filter(format => format !== 'k')});
+                classes: [...(legacyColor ? ['mc_text_colored'] : []), ...formats].filter(format => format !== 'k')});
         };
         for (const match of run.text.matchAll(/\u00a7([0-9a-fk-or])/gi)) {
             append(match.index);
@@ -359,11 +383,23 @@ const legacyTextClasses = {
     l: 'mc_text_bold', m: 'mc_text_struck', n: 'mc_text_underlined', o: 'mc_text_italic'
 };
 
-// Renders Minecraft text (with § formatting codes and per-range colours) as real text in the
-// Minecraft web font; styling lives in the .mc_text rules of tectonicusStyles.css.
-function renderMinecraftText(text, className, colors = []) {
-    if (!text) return null;
+function renderAtlasGlyph(metrics, color, classes) {
+    const [x, y, width, height, advance, top, hasColor] = metrics;
+    const cssClasses = classes.length ? ' ' + classes.join(' ') : '';
+    const tint = color ? `;color:${color}` : '';
+    if (width === 0) return `<span class="mc_space${cssClasses}" style="width:${advance}px${tint}"></span>`;
+    const artworkClass = hasColor ? ' mc_color_glyph' : '';
+    const position = hasColor ? 'background-position' : 'mask-position';
+    return `<span class="mc_char mc_atlas_char${artworkClass}${cssClasses}" style="width:${width}px;height:${height}px;margin-right:${advance - width}px;top:${top}px;${position}:-${x}px -${y}px${tint}"></span>`;
+}
 
+// The font config option picks Minecraft's own glyphs (exported per world) or the Mac's Minecraft web font.
+function usesMacsMinecraftFont() {
+    return typeof viewerFont !== 'undefined' && viewerFont === 'macsMinecraft';
+}
+
+// Real text in the Mac's Minecraft web font; characters it lacks fall back to the system font.
+function renderMinecraftWebFontText(text, className, colors) {
     const runs = minecraftTextRuns(text, colors);
     const content = runs.map(run => {
         const classes = run.classes.length ? ` class="${run.classes.join(' ')}"` : '';
@@ -375,6 +411,81 @@ function renderMinecraftText(text, className, colors = []) {
     const obfuscated = runs.some(run => run.text !== run.plain);
     const label = obfuscated ? ` aria-label="${escapeHtml(runs.map(run => run.plain).join(''))}"` : '';
     return `<div class="mc_text ${escapeHtml(className || '')}"${label}>${content}</div>`;
+}
+
+function renderMinecraftText(text, className, layer = activeBaseLayer, colors = []) {
+    if (!text)
+    {
+            return null;
+    }
+    if (usesMacsMinecraftFont()) return renderMinecraftWebFontText(text, className, colors);
+
+    className = escapeHtml(className || '');
+    const runs = minecraftTextRuns(text, colors);
+    const characters = runs.flatMap(run =>
+        Array.from(run.text.normalize('NFC'), char => ({char, color: run.color, classes: run.classes})));
+    const normalized = characters.map(({char}) => char).join('');
+    const label = escapeHtml(runs.map(run => run.plain).join(''));
+    const obfuscated = runs.some(run => run.text !== run.plain);
+    const font = worldLocalizations.get(layer?.worldId)?.inventoryFont;
+    const atlas = font?.[0] && fontMaskUrl('InventoryFont.png', layer);
+    const atlasStyle = atlas ? ` style="--minecraft-font:url('${atlas}');--minecraft-font-size:${font[0][0]}px ${font[0][1]}px"` : '';
+    // Let the browser shape combining, joining and right-to-left scripts.
+    // The kana long vowel mark (U+30FC) has Script=Common and renders as a standalone glyph.
+    const needsShaping = !/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u30fc\p{Script=Hangul}\p{Number}\p{Punctuation}\p{Symbol}\p{Space_Separator}\p{Private_Use}]*$/u.test(normalized);
+    if (atlas && !needsShaping && characters.every(({char}) => Object.hasOwn(font, char.codePointAt(0)))) {
+            const glyphs = characters.map(({char, color, classes}) =>
+                renderAtlasGlyph(font[char.codePointAt(0)], color, classes)).join('');
+            return `<div class="mc_text_container ${className}" aria-label="${label}"${atlasStyle}><span aria-hidden="true">${glyphs}</span></div>`;
+    }
+
+    if (!worldMaskUrl('Font.png', layer) || characters.some(({char}) => !charMap.includes(char))) {
+            let hasInlineGlyphs = false;
+            const content = runs.map(run => {
+                const classes = run.classes.length ? ` class="${run.classes.join(' ')}"` : '';
+                const color = run.color ? ` style="color:${run.color}"` : '';
+                // The capture keeps each private-use character between intact browser-shaped text runs.
+                const parts = atlas ? run.text.split(/(\p{Private_Use})/u) : [run.text];
+                return parts.map((part, index) => {
+                    if (!part) return '';
+                    const glyph = index % 2 === 1 ? font[part.codePointAt(0)] : undefined;
+                    if (glyph) {
+                        hasInlineGlyphs = true;
+                        return `<span aria-hidden="true">${renderAtlasGlyph(glyph, run.color, run.classes)}</span>`;
+                    }
+                    const text = escapeHtml(part);
+                    return classes || color ? `<span${classes}${color}>${text}</span>` : text;
+                }).join('');
+            }).join('');
+            const ariaLabel = obfuscated || hasInlineGlyphs ? ` aria-label="${label}"` : '';
+            return `<div class="mc_text_container mc_text_fallback ${className}"${ariaLabel}${hasInlineGlyphs ? atlasStyle : ''}>${content}</div>`;
+    }
+
+    let html = '<div class="mc_text_container ' + className + '" aria-label="' + label + '">';
+
+    for (const {char, color, classes} of characters) {
+            const position = findCharacterRowAndColumn(char);
+
+            const left = position[0] * 8;
+            const top = position[1] * 8;
+            
+            let widthOverride = '';
+            
+            for (let j = 1; j <= 4; j++) {
+                    if (charWidths[j].includes(char)) {
+                            widthOverride = ` width: ${j+1}px;`;
+                            break;
+                    }
+            }
+
+            const tint = color ? ` color:${color};` : '';
+            const cssClasses = classes.length ? ' ' + classes.join(' ') : '';
+            html += `<div class="mc_char${cssClasses}" style="mask-position: -${left}px -${top}px;${widthOverride}${tint}"></div>`;
+    }
+
+    html += '</div>';
+    
+    return html;
 }
 
 function containerMarkerIcon(container) {

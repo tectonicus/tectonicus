@@ -179,6 +179,8 @@ public class XmlConfigurationParser
 			config.setCustomStyle(getString(configNode, "customStyle", null));
 			config.setCustomScript(getString(configNode, "customScript", null));
 			config.setUseCdn(getString(configNode, "useCdn", ""));
+			config.setTheme(ViewerTheme.fromId(getString(configNode, "theme", ViewerTheme.LEAFLET.getId())));
+			config.setFont(ViewerFont.fromId(getString(configNode, "font", ViewerFont.GLYPHS.getId())));
 		}
 		
 		// Parse rasteriser config

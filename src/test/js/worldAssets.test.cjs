@@ -88,6 +88,36 @@ test('sign popups use their world glyphs and preserve blank lines and literal fa
     assert.equal((html.match(/<div class="sign_text_line"><\/div>/g) || []).length, 2);
 });
 
+test('the macsMinecraft font draws Minecraft text as web font text and ignores exported glyphs', () => {
+    const {context, markers, evaluate} = createAssetsViewer(undefined, {protocol: 'file:'});
+    context.registerWorldLocalizations('World0', {inventoryFont: {0: [16, 16], 26085: [0, 0, 8, 8, 9, 0]}});
+    context.registerWorldMasks('World0', {'InventoryFont.png': 'data:image/png;base64,AAAA', 'Font.png': 'data:image/png;base64,BBBB'});
+    assert.match(context.renderMinecraftText('日', 'name'), /mc_atlas_char/);
+
+    evaluate('viewerFont = "macsMinecraft";');
+    assert.equal(context.renderMinecraftText('日本 §lA', 'name yellow'),
+        '<div class="mc_text name yellow">日本 <span class="mc_text_bold">A</span></div>');
+    assert.match(context.renderMinecraftText('§kab', 'item_count'),
+        /^<div class="mc_text item_count" aria-label="ab">[A-Z0-9]{2}<\/div>$/);
+    assert.equal(context.renderMinecraftText(''), null);
+
+    const layer = context.selectedLayer;
+    layer.signs = [{...layer.signs[0], text1: '<日>', text2: '', outlineColor: 0xf0ebcc,
+        textColors: [[{start: 1, end: 2, rgb: 0xffaa00}]]}];
+    context.refreshSignMarkers(layer);
+    const html = markers.at(-1).html();
+    assert.match(html, /sign_text_glowing/);
+    assert.match(html, /<div class="mc_text sign_text_line">&lt;<span style="color:#ffaa00">日<\/span>&gt;<\/div>/);
+    assert.doesNotMatch(html, /mc_char|base64/);
+});
+
+test('tooltips follow the theme option', () => {
+    const {context, evaluate} = createAssetsViewer();
+    assert.equal(context.tooltipTheme(), 'light');
+    evaluate('viewerTheme = "minecraft";');
+    assert.equal(context.tooltipTheme(), 'minecraft');
+});
+
 test('sign boards use the exported texture for the marker world and preserve the older popup fallback', () => {
     const {context} = createAssetsViewer(undefined, {protocol: 'file:'});
     const layer = {...context.selectedLayer, worldId: 'World1', images: 'World1/Images/'};
@@ -233,6 +263,21 @@ test('inventory glyphs use world font assets offline and preserve shaping fallba
     assert.match(context.renderMinecraftText('ã'), /http:\/\/localhost\/maps\/World0\/Images\/InventoryFont\.png/);
 });
 
+test('Japanese long vowel marks use their atlas glyph when available', () => {
+    const {context} = createAssetsViewer(undefined, {protocol: 'file:'});
+    const font = {0: [48, 16], [0x30b1]: [0, 0, 8, 8, 9, 0], [0x30fc]: [16, 0, 8, 8, 9, 0],
+        [0x30ad]: [32, 0, 8, 8, 9, 0]};
+    context.registerWorldLocalizations('World0', {inventoryFont: font});
+    context.registerWorldMasks('World0', {'InventoryFont.png': 'data:image/png;base64,AAAA'});
+
+    const html = context.renderMinecraftText('ケーキ');
+    assert.match(html, /mask-position:-16px -0px/);
+    assert.doesNotMatch(html, /mc_text_fallback/);
+
+    delete font[0x30fc];
+    assert.match(context.renderMinecraftText('ケーキ'), /mc_text_fallback/);
+});
+
 test('localized item names render resource-pack glyphs and hide legacy formatting codes', () => {
     const {context} = createAssetsViewer(undefined, {
         protocol: 'file:',
@@ -242,15 +287,20 @@ test('localized item names render resource-pack glyphs and hide legacy formattin
     context.registerWorldLocalizations('World0', {
         translations: {'item.minecraft.apple': '\u00a76a \u00a7r\u00a7f' + glyph},
         inventoryFont: {0: [32, 16], 32: [0, 0, 0, 0, 4, 0], 97: [0, 0, 5, 8, 6, 0],
-            1575: [8, 0, 5, 8, 6, 0], [glyph.codePointAt(0)]: [16, 0, 8, 9, 9, 0]}
+            1575: [8, 0, 5, 8, 6, 0], [glyph.codePointAt(0)]: [16, 0, 8, 9, 9, 0, 1]}
     });
     context.registerWorldMasks('World0', {'InventoryFont.png': 'data:image/png;base64,AAAA'});
     const name = context.getItemName({id: 'minecraft:apple'});
     assert.match(name, /mask-position:-0px -0px;color:#ffaa00/);
-    assert.match(name, /mask-position:-16px -0px;color:#ffffff/);
+    assert.match(name, /mc_color_glyph mc_text_colored" style="[^"]*background-position:-16px -0px;color:#ffffff/);
     assert.doesNotMatch(name, /\u00a7|mc_text_fallback/);
     assert.match(context.renderMinecraftText('a \u{f0002}'), /mc_text_fallback/);
-    assert.match(context.renderMinecraftText('ا ' + glyph), /mc_text_fallback/);
+    const arabic = context.renderMinecraftText('خبز \u00a7f' + glyph + glyph + '\u00a7r');
+    assert.match(arabic, /mc_text_fallback/);
+    assert.match(arabic, /data:image\/png;base64,AAAA/);
+    assert.match(arabic, />خبز <span aria-hidden="true">/);
+    assert.equal((arabic.match(/background-position:-16px -0px;color:#ffffff/g) || []).length, 2);
+    assert.doesNotMatch(arabic.slice(arabic.indexOf('>')), new RegExp(glyph));
 });
 
 test('legacy styles combine and clear on color or reset in atlas and fallback text', () => {
@@ -440,8 +490,12 @@ test('only the latest player icon requests populate the group after switching aw
     context.selectedLayer.players = [{name: 'Other', worldPos: {x: 20, y: 64, z: 20}}];
     context.refreshPlayerMarkers(context.selectedLayer);
     const other = images[2];
+    // A missing player icon loads the default figure to learn its size.
     other.onerror();
+    assert.equal(images[3].src, 'World1/Images/PlayerIcons/Tectonicus_Default_Player_Icon.png');
+    Object.assign(images[3], {naturalWidth: 20, naturalHeight: 40}).onload();
     assert.equal(markers[0].options.icon.iconUrl, 'World1/Images/PlayerIcons/Tectonicus_Default_Player_Icon.png');
+    assert.deepEqual([...markers[0].options.icon.iconSize], [20, 40]);
     assert.equal(map.layers.has(markers[0]), true);
 
     context.selectedLayer = firstLayer;
@@ -449,13 +503,16 @@ test('only the latest player icon requests populate the group after switching aw
     context.refreshPlayerMarkers(firstLayer);
     assert.equal(map.layers.has(markers[0]), false);
     context.setMarkerVisibility('playerControlChecked', false);
+    const [explorer, builder] = images.slice(4);
     oldExplorer.onload();
     oldBuilder.onerror();
+    images.at(-1).onload();
     assert.equal(markers.length, 1);
 
-    const [explorer, builder] = images.slice(3);
     explorer.onload();
     builder.onerror();
+    // Even the default figure failing to load still shows the player.
+    images.at(-1).onerror();
     const currentMarkers = markers.slice(1);
     assert.deepEqual(group.getLayers(), currentMarkers);
     assert.deepEqual(currentMarkers.map(marker => marker.options.icon.iconUrl), [
@@ -467,7 +524,7 @@ test('only the latest player icon requests populate the group after switching aw
     assert.deepEqual(map.layers, new Set([group, ...currentMarkers]));
 });
 
-test('players without a resolved profile appear immediately with a localized name and default icon', () => {
+test('players without a resolved profile show a localized name and the default figure', () => {
     const viewer = createAssetsViewer(undefined, {
         contents: [{worldId: 'World0', localizationsScript: 'Scripts/World0/localizations.js'}]
     });
@@ -477,7 +534,9 @@ test('players without a resolved profile appear immediately with a localized nam
     layer.players = [{name: 'null', worldPos: {x: 0, y: 64, z: 0}},
         {name: 'Player', defaultPlayerName: true, worldPos: {x: 1, y: 64, z: 0}}];
     context.refreshPlayerMarkers(layer);
-    assert.equal(images.length, 0);
+    // Only the default figure is requested, for its size; the markers appear once it loads.
+    assert.deepEqual(images.map(image => image.src), Array(2).fill('World0/Images/PlayerIcons/Tectonicus_Default_Player_Icon.png'));
+    for (const image of images) Object.assign(image, {naturalWidth: 20, naturalHeight: 40}).onload();
     assert.equal(markers.length, 2);
     for (const marker of markers) {
         assert.match(marker.html, />Jogador</);

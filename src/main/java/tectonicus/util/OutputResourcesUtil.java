@@ -29,6 +29,8 @@ import tectonicus.configuration.Dimension;
 import tectonicus.configuration.DimensionConfig;
 import tectonicus.configuration.ImageFormat;
 import tectonicus.configuration.LayerConfig;
+import tectonicus.configuration.ViewerFont;
+import tectonicus.configuration.ViewerTheme;
 import tectonicus.configuration.WorldConfig;
 import tectonicus.configuration.filter.PlayerFilter;
 import tectonicus.configuration.filter.SignFilterType;
@@ -109,6 +111,13 @@ import static org.apache.commons.text.StringEscapeUtils.escapeHtml4;
 public class OutputResourcesUtil {
 	/** Minecraft lists at most six pattern layers in a banner or shield tooltip. */
 	static final int MAX_TOOLTIP_PATTERNS = 6;
+	static final String MINECRAFT_THEME_STYLE = "minecraftTheme.css";
+	static final String LEAFLET_TOOLTIP_STYLE = "tippy-light-theme.css";
+
+	/** The Minecraft theme draws its controls with the Mac's Minecraft font, which can also draw the Minecraft text. */
+	static boolean usesMacsMinecraftFont(Configuration config) {
+		return config.getTheme() == ViewerTheme.MINECRAFT || config.getFont() == ViewerFont.MACSMINECRAFT;
+	}
 
 	/** A pattern layer line in an item tooltip, with the pattern and color for when the translation is missing */
 	public record TooltipPattern(String key, String pattern, String color) {
@@ -170,6 +179,7 @@ public class OutputResourcesUtil {
 				for (int i = 0; i < lines.size(); i++) {
 					String line = lines.get(i);
 					signArgs.put("text" + (i + 1), json.writeValueAsString(line));
+					if (viewerAssets != null) viewerAssets.addText(line);
 				}
 				jsWriter.write(signArgs);
 			}
@@ -516,6 +526,7 @@ public class OutputResourcesUtil {
 					containerArgs.put("nameKey", "null");
 				}
 				containerArgs.put("name", FileUtils.getOBJECT_MAPPER().writeValueAsString(name));
+				if (inventoryAssets != null) inventoryAssets.addText(name);
 				containerArgs.put("items", items.toString());
 				if (partner != null) {
 					containerArgs.put("large", "true");
@@ -1140,6 +1151,10 @@ public class OutputResourcesUtil {
 		writeImage(playerInventoryWithEnderChest, playerInventoryWithEnderChest.getWidth(), playerInventoryWithEnderChest.getHeight(),
 				new File(imagesDir, "PlayerInventoryWithEnderChest.png"));
                 
+		// The Mac's Minecraft web font replaces the exported glyphs.
+		boolean exportGlyphs = config.getFont() == ViewerFont.GLYPHS;
+		boolean hasFont = exportGlyphs && texturePack.getFont() != null;
+		if (hasFont) writeImage(texturePack.getFont().getFontSheet(), 128, 128, new File(imagesDir, "Font.png"));
 
 		// Write default player icon
 		if (defaultSkinPath.equals("mob/char.png") && !texturePack.fileExists(defaultSkinPath))
@@ -1161,7 +1176,7 @@ public class OutputResourcesUtil {
 		FileUtils.ensureExists(scriptsDir);
 		MarkerShadows.write(imagesDir.toPath());
 		viewerAssets.write(texturePack.getZipStack(), localization, world.getId(), scriptsDir.toPath(),
-				imagesDir.toPath(), texturePackVersion.getNumVersion() >= VERSION_26_2.getNumVersion());
+				imagesDir.toPath(), hasFont, exportGlyphs, texturePackVersion.getNumVersion() >= VERSION_26_2.getNumVersion());
 	}
 
 	public static void outputHtmlResources(Configuration config, File exportDir, int numZoomLevels, int tileWidth, int tileHeight) {
@@ -1171,7 +1186,7 @@ public class OutputResourcesUtil {
 		for (String image : List.of("Spawn.png", "Logo.png", "Spacer.png"))
 			FileUtils.extractResource("Images/" + image, new File(imagesDir, image));
 		FileUtils.extractResource(MarkerShadows.PLAYER_SHADOW, new File(exportDir, MarkerShadows.PLAYER_SHADOW));
-		extractMapResources(new File(exportDir, "Scripts"));
+		extractMapResources(new File(exportDir, "Scripts"), config);
 
 		List<String> scriptResources = new ArrayList<>();
 		scriptResources.add("marker.js");
@@ -1262,7 +1277,7 @@ public class OutputResourcesUtil {
                 }
         }
 
-	private static void extractMapResources(File scriptsDir) {
+	private static void extractMapResources(File scriptsDir, Configuration config) {
 		scriptsDir.mkdirs();
 		File scriptImagesDir = new File(scriptsDir, "images");
 		scriptImagesDir.mkdirs();
@@ -1271,11 +1286,18 @@ public class OutputResourcesUtil {
 		FileUtils.extractResource("leaflet.js", new File(scriptsDir, "leaflet.js"));
 		FileUtils.extractResource("leaflet.css", new File(scriptsDir, "leaflet.css"));
 		FileUtils.extractResource("tectonicusStyles.css", new File(scriptsDir, "tectonicusStyles.css"));
-		File scriptFontsDir = new File(scriptsDir, "fonts");
-		scriptFontsDir.mkdirs();
-		for (String font : List.of("macsMinecraft-Regular.woff2", "macsMinecraft-Italic.woff2", "macsMinecraft-Bold.woff2",
-				"macsMinecraft-BoldItalic.woff2", "macsMinecraft-OFL.txt")) {
-			FileUtils.extractResource("fonts/" + font, new File(scriptFontsDir, font));
+		if (config.getTheme() == ViewerTheme.MINECRAFT) {
+			FileUtils.extractResource(MINECRAFT_THEME_STYLE, new File(scriptsDir, MINECRAFT_THEME_STYLE));
+		} else {
+			FileUtils.extractResource(LEAFLET_TOOLTIP_STYLE, new File(scriptsDir, LEAFLET_TOOLTIP_STYLE));
+		}
+		if (usesMacsMinecraftFont(config)) {
+			File scriptFontsDir = new File(scriptsDir, "fonts");
+			scriptFontsDir.mkdirs();
+			for (String font : List.of("macsMinecraft-Regular.woff2", "macsMinecraft-Italic.woff2", "macsMinecraft-Bold.woff2",
+					"macsMinecraft-BoldItalic.woff2", "macsMinecraft-OFL.txt")) {
+				FileUtils.extractResource("fonts/" + font, new File(scriptFontsDir, font));
+			}
 		}
 		FileUtils.extractResource("Images/layers.png", new File(scriptImagesDir, "layers.png"));
 		FileUtils.extractResource("Images/layers-2x.png", new File(scriptImagesDir, "layers-2x.png"));
@@ -1326,6 +1348,10 @@ public class OutputResourcesUtil {
 								outLine.append(config.showSpawn());
 							} else if (first.value.equals("useToggleMenu")) {
 								outLine.append(config.isUseToggleMenu());
+							} else if (first.value.equals("theme")) {
+								outLine.append('"').append(config.getTheme().getId()).append('"');
+							} else if (first.value.equals("font")) {
+								outLine.append('"').append(config.getFont().getId()).append('"');
 							} else if (first.value.equals("signsInitiallyVisible")) {
 								outLine.append(config.areSignsInitiallyVisible());
 							} else if (first.value.equals("playersInitiallyVisible")) {
@@ -1517,19 +1543,32 @@ public class OutputResourcesUtil {
 						} else if (first.value.equals("mapLanguage")) {
 							outLine.append(MapLocalization.parseLocale(config.getMapLocale()).toLanguageTag());
 						} else if (first.value.equals("styleIncludes")) {
+							// The Leaflet theme styles tippy tooltips with tippy's light theme.
+							boolean lightTooltips = config.getTheme() == ViewerTheme.LEAFLET;
 							switch(config.getUseCdn()) {
 								case "unpkg":
+									if (lightTooltips)
+										outLine.append("<link rel=\"stylesheet\" href=\"https://unpkg.com/tippy.js@6/themes/light.css\" />\n\t\t");
 									outLine.append("<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9/dist/leaflet.css\" integrity=\"sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=\" crossorigin=\"\" />");
 									break;
 								case "cdnjs":
+									if (lightTooltips)
+										outLine.append("<link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/tippy.js/6.3.7/themes/light.min.css\" integrity=\"sha512-zpbTFOStBclqD3+SaV5Uz1WAKh9d2/vOtaFYpSLkosymyJKnO+M4vu2CK2U4ZjkRCJ7+RvLnISpNrCfJki5JXA==\" crossorigin=\"anonymous\" referrerpolicy=\"no-referrer\" />\n\t\t");
 									outLine.append("<link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css\" integrity=\"sha512-Zcn6bjR/8RZbLEpLIeOwNtzREBAJnUKESxces60Mpoj+2okopSAcSUIUOseddDm0cxnGQzxIR7vJgsLZbdLE3w==\" crossorigin=\"anonymous\" referrerpolicy=\"no-referrer\" />");
 									break;
 								case "jsdelivr":
+									if (lightTooltips)
+										outLine.append("<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/tippy.js@6/themes/light.css\" />\n\t\t");
 									outLine.append("<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/leaflet@1.9/dist/leaflet.min.css\">");
 									break;
 								default:
+									if (lightTooltips)
+										outLine.append("<link rel=\"stylesheet\" href=\"Scripts/" + LEAFLET_TOOLTIP_STYLE + "\" />\n\t\t");
 									outLine.append("<link rel=\"stylesheet\" href=\"Scripts/leaflet.css\" />");
 							}
+						} else if (first.value.equals("themeStyleIncludes")) {
+							if (config.getTheme() == ViewerTheme.MINECRAFT)
+								outLine.append("<link rel=\"stylesheet\" href=\"Scripts/" + MINECRAFT_THEME_STYLE + "\" />");
 						} else if (first.value.equals("customStyleIncludes")) {
 							if (config.getCustomStyle() != null) {
 								outLine.append("<link rel=\"stylesheet\" href=\"Scripts/");

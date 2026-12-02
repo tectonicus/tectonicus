@@ -13,6 +13,8 @@ var viewsInitiallyVisible = {{viewsInitiallyVisible}};
 var containersInitiallyVisible = {{containersInitiallyVisible}};
 var beaconsInitiallyVisible = {{beaconsInitiallyVisible}};
 var useToggleMenu = {{useToggleMenu}};
+var viewerTheme = {{theme}}; // leaflet or minecraft
+var viewerFont = {{font}}; // glyphs or macsMinecraft
 
 let controlState = {
 	spawnControlChecked: spawnInitiallyVisible,

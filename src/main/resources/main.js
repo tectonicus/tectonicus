@@ -16,6 +16,15 @@ let controlTooltips = [];
 const useDesktopToggleMenu = typeof useToggleMenu === 'undefined' || useToggleMenu;
 const narrowToggleLayout = useDesktopToggleMenu ? null : window.matchMedia?.('(max-width: 767px)');
 
+// The Minecraft theme draws tooltips like item tooltips; the Leaflet theme uses tippy's light theme.
+function usesMinecraftTheme() {
+    return typeof viewerTheme !== 'undefined' && viewerTheme === 'minecraft';
+}
+
+function tooltipTheme() {
+    return usesMinecraftTheme() ? 'minecraft' : 'light';
+}
+
 // Replaces the native title tooltip of each element with a themed tippy tooltip and returns the
 // created instances. `options` gives per-element tippy options such as the placement.
 function bindTitleTooltips(references, options = () => ({})) {
@@ -31,7 +40,7 @@ function bindTitleTooltips(references, options = () => ({})) {
             content,
             delay: 0,
             duration: [100, 75],
-            theme: 'minecraft',
+            theme: tooltipTheme(),
             touch: false,
             ...options(reference)
         }));
@@ -103,7 +112,7 @@ function bindMapInfoTippy() {
             content: mapInfoContent,
             allowHTML: true,
             interactive: true,
-            theme: 'minecraft',
+            theme: tooltipTheme(),
             maxWidth: 500
         });
     } else {
@@ -115,7 +124,7 @@ function bindMapInfoTippy() {
  * The Minecraft font (Mac's Minecraft) is drawn on a pixel grid and is only sharp when one font pixel covers a whole number of
  * device pixels. A fixed CSS size (e.g. 15px) makes a font pixel 1.5 device pixels wide, so some strokes
  * render 1 px and others 2 px. Measure the font once (by drawing glyphs that are one font pixel wide)
- * and set the --mc-* sizes in tectonicusStyles.css for the current devicePixelRatio; redo it whenever
+ * and set the --mc-* sizes in minecraftTheme.css for the current devicePixelRatio; redo it whenever
  * the ratio changes (browser zoom, moving the window to another screen).
  */
 const PIXEL_FONT = {
@@ -203,7 +212,8 @@ var containerToggleControl = null;
 
 async function mainAsync()
 {        
-        setUpPixelFont();
+        // Only the Minecraft theme sizes its controls in font pixels.
+        if (usesMinecraftTheme()) setUpPixelFont();
 
         window.onmousemove = function (e) {
                 // Set handler to update position of item description tooltip to follow the mouse cursor
@@ -458,7 +468,7 @@ function updateMarkerControls(layer) {
           return reference.markerTooltip();
         },
         placement: 'left',
-        theme: 'minecraft',
+        theme: tooltipTheme(),
         delay: 0,
         duration: [100, 75],
     });
@@ -492,6 +502,8 @@ function onBaseLayerChange(e) {
 
 	changeBackgroundColor(e.layer.backgroundColor);
     const mapStyle = document.querySelector('#map').style;
+    const fontMask = fontMaskUrl('Font.png', e.layer);
+    mapStyle.setProperty('--minecraft-font', fontMask ? 'url("' + fontMask + '")' : 'none');
     // url() in a custom property resolves against the stylesheet that uses it (Scripts/), so pass an absolute URL.
     const glintUrl = new URL(worldImageUrl('EnchantedGlint.png', e.layer), document.baseURI).href;
     mapStyle.setProperty('--enchanted-glint', 'url("' + glintUrl + '")');
@@ -758,7 +770,7 @@ function renderSignPopup(sign, layer) {
 		styles.push(`background-image:url('${url}');`);
 	}
 	const lines = [sign.text1, sign.text2, sign.text3, sign.text4].map((line, index) =>
-		renderMinecraftText(line, 'sign_text_line', sign.textColors?.[index]) || '<div class="sign_text_line"></div>');
+		renderMinecraftText(line, 'sign_text_line', layer, sign.textColors?.[index]) || '<div class="sign_text_line"></div>');
 	const style = styles.length ? ` style="${escapeHtml(styles.join(''))}"` : '';
 	return `<div class="${classes.join(' ')}"${style}>${lines.join('')}</div>`;
 }

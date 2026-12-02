@@ -199,6 +199,12 @@ public class Configuration implements Callable<Configuration> {
 	@Option(names = {"--useCdn", "useCdn"}, paramLabel = "<String")
 	private String useCdn = "";
 
+	@Option(names = {"--theme", "theme"}, paramLabel = "<leaflet|minecraft>")
+	private ViewerTheme theme = ViewerTheme.LEAFLET;
+
+	@Option(names = {"--font", "font"}, paramLabel = "<glyphs|macsMinecraft>")
+	private ViewerFont font = ViewerFont.GLYPHS;
+
 	private final List<WorldConfig> worlds = new ArrayList<>();
 
 	public Configuration() {
@@ -313,6 +319,8 @@ public class Configuration implements Callable<Configuration> {
 		log.debug("\tnumDownsampleThreads:{}", getNumDownsampleThreads());
 		log.debug("\tsinglePlayerName:{}", getSinglePlayerName());
 		log.debug("\tuseCdn: {}", getUseCdn());
+		log.debug("\ttheme: {}", getTheme());
+		log.debug("\tfont: {}", getFont());
 
 		System.out.println();
 
