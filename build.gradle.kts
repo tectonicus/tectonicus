@@ -41,7 +41,7 @@ dependencies {
 	val h2Version = "2.5.252"
 	val webpImageIoVersion = "0.11.0"
 	val biomeExtractorVersion = "2.0.0"
-	val jnbtVersion = "2.0.0"
+	val jnbtVersion = "2.0.1"
 	val hamcrestVersion = "3.0"
 	val hash4jVersion = "0.31.0"
 
