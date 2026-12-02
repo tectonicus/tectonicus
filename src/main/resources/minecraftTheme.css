@@ -67,7 +67,8 @@
 .leaflet-container .leaflet-tooltip,
 .leaflet-container a.leaflet-popup-close-button,
 .leaflet-container .leaflet-control-layers,
-.leaflet-container .leaflet-control-attribution {
+.leaflet-container .leaflet-control-attribution,
+.leaflet-container .leaflet-control.coordinates-control {
     font-family: var(--mc-font);
 }
 
