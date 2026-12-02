@@ -1,3 +1,48 @@
+/*
+ * Map viewer styles. With theme="minecraft" minecraftTheme.css restyles the controls on top of these.
+ *
+ * Font: Mac's Minecraft by macimas (https://github.com/macimas-fonts/macsMinecraft, SIL Open Font License 1.1),
+ * a proportional rendition of the Minecraft font with real bold and italic faces. Tectonicus copies it to fonts/
+ * next to this file when the Minecraft theme or font="macsMinecraft" uses it.
+ */
+@font-face {
+    font-family: "Macs Minecraft";
+    src: url("fonts/macsMinecraft-Regular.woff2") format("woff2");
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Macs Minecraft";
+    src: url("fonts/macsMinecraft-Italic.woff2") format("woff2");
+    font-weight: normal;
+    font-style: italic;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Macs Minecraft";
+    src: url("fonts/macsMinecraft-Bold.woff2") format("woff2");
+    font-weight: bold;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Macs Minecraft";
+    src: url("fonts/macsMinecraft-BoldItalic.woff2") format("woff2");
+    font-weight: bold;
+    font-style: italic;
+    font-display: swap;
+}
+
+:root {
+    /* Characters the Mac's Minecraft font lacks (CJK and others) come from the system font. */
+    --mc-font: "Macs Minecraft", Arial, sans-serif;
+    --mc-drop-shadow: rgba(0, 0, 0, 0.35);
+}
+
 body {
     padding: 0;
     margin: 0;
@@ -83,6 +128,15 @@ html, body, #map {
     image-rendering: pixelated;
 }
 
+/* SetToggleBg() in controls.js sets aria-pressed: shown markers are white, hidden ones lavender. */
+.button.leaflet-control-custom[aria-pressed="true"] {
+    background-color: #ffffff;
+}
+
+.button.leaflet-control-custom[aria-pressed="false"] {
+    background-color: #ccccff;
+}
+
 .toggle-menu-items .button.leaflet-control {
     direction: ltr;
     float: none;
@@ -116,6 +170,21 @@ html, body, #map {
 
 .button:hover {
     border-color: rgb(137, 132, 209);
+}
+
+/* In-game X/Z coordinates and region file under the cursor, styled like the attribution */
+.leaflet-container .leaflet-control.coordinates-control {
+    margin: 0;
+    padding: 0 5px;
+    color: #333;
+    background: rgba(255, 255, 255, 0.8);
+    font: 12px/1.5 "Helvetica Neue", Arial, Helvetica, sans-serif;
+    white-space: pre;
+    pointer-events: none;
+}
+
+.leaflet-container .leaflet-control.coordinates-control[hidden] {
+    display: none;
 }
 
 .center {
@@ -487,38 +556,86 @@ html, body, #map {
     position: absolute;
 }
 
+/*
+ * Signs. The board is drawn like in game: 4 text pixels per texel, so a standing/wall sign board
+ * (24x12 texels) is 96x48 and a hanging sign board (14x10) is 56x40, and four lines of text sit
+ * centred on it. The whole sign is then zoomed up as one piece, so every pixel stays square.
+ * Without an exported board texture an oak-coloured board is drawn instead.
+ */
+.sign_popup .leaflet-popup-content {
+    display: flow-root; /* keep the board's margin inside the popup */
+    margin: 34px 20px 12px;
+}
+
+/* The chains of a hanging sign leave room for the close button by themselves. */
+.sign_popup .leaflet-popup-content:has(.sign_text_hanging_board) {
+    margin-top: 12px;
+}
+
 .sign_text {
-    color: #222;
-    text-align: center;
-    zoom: 2;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 96px;
+    height: 48px;
+    margin: 0 auto;
+    padding: 4px 0;
+    color: #000;
+    background-color: #a2824e;
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    box-shadow:
+        inset 0 0 0 4px #6b5432,
+        1px 1px 0 var(--mc-drop-shadow);
+    image-rendering: pixelated;
+    zoom: 3;
 }
 
 .sign_text_board {
-    box-sizing: border-box;
-    min-width: 108px;
-    padding: 7px 9px;
-    background-position: center;
-    background-size: 100% 100%;
-    background-repeat: no-repeat;
-    image-rendering: pixelated;
+    background-color: transparent;
+    box-shadow: 1px 1px 0 var(--mc-drop-shadow);
 }
 
 .sign_text_hanging_board {
-    min-width: 76px;
-    padding-inline: 8px;
+    position: relative;
+    width: 56px;
+    height: 40px;
+    margin-top: 12px;
+    padding: 2px 0;
 }
 
+/* Two chains above the hanging board */
+.sign_text_hanging_board::before {
+    content: '';
+    position: absolute;
+    top: -12px;
+    left: 8px;
+    right: 8px;
+    height: 12px;
+    background:
+        repeating-linear-gradient(#3d3d45 0 3px, #6d6d78 3px 4px) left / 4px 100% no-repeat,
+        repeating-linear-gradient(#3d3d45 0 3px, #6d6d78 3px 4px) right / 4px 100% no-repeat;
+}
+
+/* Lines are 10 text pixels apart (9 on hanging signs); Minecraft draws sign text without a shadow. */
 .sign_text_line {
     position: static;
-    min-height: 10px;
+    min-height: 9px;
+    padding-bottom: 1px;
     font-size: 8px;
-    line-height: 10px;
-    overflow-wrap: anywhere;
+    line-height: 9px;
+    white-space: pre;
+}
+
+.sign_text_hanging_board .sign_text_line {
+    padding-bottom: 0;
 }
 
 .sign_text_line.mc_text_fallback {
     color: inherit;
-    line-height: 10px;
+    line-height: 9px;
+    white-space: pre;
 }
 
 .sign_text_line .mc_char {
@@ -536,8 +653,10 @@ html, body, #map {
         drop-shadow(0 -1px var(--sign-outline)) drop-shadow(0 1px var(--sign-outline));
 }
 
+/* Text the exported glyphs cannot draw; the system font keeps it readable in both themes. */
 .mc_text_fallback {
     color: #fcfcfc;
+    font-family: Arial, sans-serif;
     font-size: 8px;
     line-height: 1;
     white-space: pre-wrap;
@@ -630,6 +749,13 @@ html, body, #map {
         width: inherit;
         height: inherit;
     }
+
+.mc_text_container .mc_char.mc_color_glyph::before {
+    background: var(--minecraft-font) 0 0 / var(--minecraft-font-size) no-repeat;
+    background-position: inherit;
+    mask: none;
+    image-rendering: pixelated;
+}
 
 .item_count {
     right: 0;
@@ -730,4 +856,118 @@ html, body, #map {
 .overlay-feature-description {
     white-space: pre-line;
     max-width: 320px;
+}
+
+/* ---------- Minecraft text in the Mac's Minecraft web font (font="macsMinecraft") ---------- */
+/*
+ * renderMinecraftText() emits real text instead of glyph masks. Inside the scaled inventory and sign
+ * containers sizes are in GUI pixels: the font is 8 font pixels per em, so 8px makes one font pixel one
+ * GUI pixel. A 9px line (8 ascent + 1 descent) has no fractional half-leading; capitals start 1px below
+ * the top of the line box, so labels are placed 1px higher than the glyph text.
+ */
+.mc_text {
+    position: absolute;
+    font-family: var(--mc-font);
+    font-size: 8px;
+    font-weight: normal;
+    font-style: normal;
+    line-height: 9px;
+    white-space: pre;
+    unicode-bidi: plaintext;
+    font-synthesis: none;
+    font-kerning: none;
+}
+
+/* Minecraft's shadow is the text colour at a quarter brightness, one font pixel down and right. */
+.mc_text,
+.mc_text span {
+    text-shadow: 1px 1px 0 color-mix(in srgb, currentColor 25%, #000);
+}
+
+.mc_text .mc_text_bold { font-weight: bold; }
+.mc_text .mc_text_italic { font-style: italic; }
+.mc_text .mc_text_underlined { text-decoration-line: underline; }
+.mc_text .mc_text_struck { text-decoration-line: line-through; }
+.mc_text .mc_text_underlined.mc_text_struck { text-decoration-line: underline line-through; }
+
+.mc_text .mc_text_underlined,
+.mc_text .mc_text_struck {
+    text-decoration-thickness: 1px;
+    text-underline-offset: 1px;
+    text-decoration-skip-ink: none;
+}
+
+/* Labels printed on the GUI textures have no shadow. */
+.mc_text.inventory_label,
+.mc_text.container_name {
+    margin-top: -1px;
+    color: #3f3f3f;
+}
+
+.mc_text.inventory_label,
+.mc_text.inventory_label span,
+.mc_text.container_name,
+.mc_text.container_name span {
+    text-shadow: none;
+}
+
+.mc_text.container_name {
+    height: auto;
+    overflow: hidden;
+}
+
+/* Bottom-right of the item like in game: digits 9px from the top, right edge 1px past the slot */
+.mc_text.item_count {
+    top: 8px;
+    right: -1px;
+    bottom: auto;
+    color: #fcfcfc;
+}
+
+/* Tooltip lines are 10px apart, with 2px more after the item name */
+.item_description .mc_text {
+    position: relative;
+    width: max-content;
+    color: #a8a8a8;
+}
+
+.item_description .mc_text + .mc_text {
+    margin-top: 1px;
+}
+
+.item_description .name + .mc_text {
+    margin-top: 3px;
+}
+
+/* The font has a real italic face, so the skew used for glyphs is not needed */
+.item_description .mc_text.italic {
+    margin: 0;
+    transform: none;
+    font-style: italic;
+}
+
+.item_description .mc_text.name { color: #fcfcfc; }
+.item_description .mc_text.enchanted { color: #54fcfc; }
+.item_description .mc_text.yellow { color: #fcfc54; }
+.item_description .mc_text.purple { color: #fc54fc; }
+.item_description .mc_text.orange { color: #fca800; }
+.item_description .mc_text.curse { color: #fc5454; }
+.item_description .mc_text.amethyst { color: #985bc4; }
+.item_description .mc_text.copper { color: #b2674c; }
+.item_description .mc_text.diamond { color: #6de9cf; }
+.item_description .mc_text.emerald { color: #119e35; }
+.item_description .mc_text.gold { color: #dbaf2c; }
+.item_description .mc_text.iron { color: #e9e9e9; }
+.item_description .mc_text.lapis { color: #406d95; }
+.item_description .mc_text.netherite { color: #615758; }
+.item_description .mc_text.quartz { color: #e0d1c2; }
+.item_description .mc_text.redstone { color: #951607; }
+
+.mc_text.sign_text_line {
+    position: static;
+}
+
+.mc_text.sign_text_line,
+.mc_text.sign_text_line span {
+    text-shadow: none;
 }

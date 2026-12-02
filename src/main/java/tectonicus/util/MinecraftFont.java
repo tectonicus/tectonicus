@@ -18,6 +18,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
@@ -55,8 +56,16 @@ public final class MinecraftFont {
 		if (atlas.image() == null) return Map.of();
 		try {
 			ImageIO.write(atlas.image(), "png", output.toFile());
-			atlas.metrics().put(0, new double[] {atlas.image().getWidth() / 2.0, atlas.image().getHeight() / 2.0});
-			return atlas.metrics();
+			var metrics = atlas.metrics();
+			font.glyphs.forEach((code, glyph) -> {
+				if (glyph.image() == null || !hasColor(glyph.image())) return;
+				// The optional seventh value tells the viewer to draw the atlas RGB directly.
+				double[] colored = Arrays.copyOf(metrics.get(code), 7);
+				colored[6] = 1;
+				metrics.put(code, colored);
+			});
+			metrics.put(0, new double[] {atlas.image().getWidth() / 2.0, atlas.image().getHeight() / 2.0});
+			return metrics;
 		} catch (IOException e) {
 			log.warn("Unable to write the inventory font to {}", output, e);
 			return Map.of();
@@ -348,6 +357,16 @@ public final class MinecraftFont {
 			for (int y = 0; y < image.getHeight(); y++) if ((image.getRGB(x, y) >>> 24) != 0) return x;
 		}
 		return -1;
+	}
+
+	private static boolean hasColor(BufferedImage image) {
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				int pixel = image.getRGB(x, y);
+				if ((pixel >>> 24) != 0 && (pixel & 0xffffff) != 0xffffff) return true;
+			}
+		}
+		return false;
 	}
 
 	private InputStream open(String path) throws IOException {

@@ -36,6 +36,8 @@
 		customStyle="<your_css_filename>" <!-- the custom file should be placed in the Scripts directory -->
 		customScript="<your_javascript_filename>" <!-- the custom file should be placed in the Scripts directory -->
 		useCdn="unpkg / cdnjs / jsdelivr"
+		theme="leaflet / minecraft" <!-- look of the map viewer, see Docs/ViewerAppearance.md -->
+		font="glyphs / macsMinecraft" <!-- glyphs exported from Minecraft and resource packs, or the Mac's Minecraft web font, for item names, tooltips and sign text -->
 	/>
 
 	<!--

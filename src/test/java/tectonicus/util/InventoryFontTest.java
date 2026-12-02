@@ -24,10 +24,13 @@ class InventoryFontTest {
 	@TempDir Path directory;
 
 	@Test
-	void exportsAccentsAndUnicodeFromFontProvidersAndKeepsOnlyRequestedGlyphs() throws Exception {
-		var image = new BufferedImage(16, 8, BufferedImage.TYPE_INT_ARGB);
+	void exportsRequestedGlyphsAndMarksColoredArtwork() throws Exception {
+		int icon = 0xf0001;
+		int iconColor = 0xffd42a2a;
+		var image = new BufferedImage(24, 8, BufferedImage.TYPE_INT_ARGB);
 		image.setRGB(4, 0, -1);
 		image.setRGB(10, 1, -1);
+		image.setRGB(17, 2, iconColor);
 		Path jar = directory.resolve("client.jar");
 		try (var out = new ZipOutputStream(Files.newOutputStream(jar))) {
 			add(out, "assets/minecraft/font/default.json", """
@@ -35,8 +38,8 @@ class InventoryFontTest {
 					              {"type":"reference","id":"minecraft:include/unifont"}]}
 					""");
 			add(out, "assets/minecraft/font/include/default.json", """
-					{"providers":[{"type":"bitmap","file":"minecraft:font/accented.png","ascent":7,"chars":["ãé"]}]}
-					""");
+					{"providers":[{"type":"bitmap","file":"minecraft:font/accented.png","ascent":7,"chars":["ãé%s"]}]}
+					""".formatted(Character.toString(icon)));
 			add(out, "assets/minecraft/font/include/unifont.json", "{\"providers\":[]}");
 			out.putNextEntry(new ZipEntry("assets/minecraft/textures/font/accented.png"));
 			ImageIO.write(image, "png", out);
@@ -63,16 +66,45 @@ class InventoryFontTest {
 		try {
 			var localization = MapLocalization.load(config, new MinecraftLanguageAssets(directory, uri -> fail("Unexpected download: " + uri)));
 			Path output = directory.resolve(MinecraftFont.IMAGE);
-			var metrics = MinecraftFont.write(assets, localization, Set.of(32, (int) 'ã', (int) '日'), output);
-			assertEquals(Set.of(0, 32, (int) 'ã', (int) '日'), metrics.keySet());
+			var metrics = MinecraftFont.write(assets, localization, Set.of(32, (int) 'ã', (int) '日', icon), output);
+			assertEquals(Set.of(0, 32, (int) 'ã', (int) '日', icon), metrics.keySet());
 			assertArrayEquals(new double[] {0, 0, 5, 8, 6, 0}, metrics.get((int) 'ã'));
 			assertArrayEquals(new double[] {16, 0, 8, 8, 9, 0}, metrics.get((int) '日'));
+			assertArrayEquals(new double[] {32, 0, 2, 8, 3, 0, 1}, metrics.get(icon));
 			var atlas = ImageIO.read(output.toFile());
 			assertEquals(-1, atlas.getRGB(8, 0));
 			assertEquals(-1, atlas.getRGB(32, 0));
 			assertEquals(0, atlas.getRGB(47, 0));
+			assertEquals(iconColor, atlas.getRGB(66, 4));
 		} finally {
 			assets.close();
+		}
+	}
+
+	@Test
+	void viewerAssetsExportTheGlyphAtlasOnlyForTheGlyphsFont() throws Exception {
+		var image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+		image.setRGB(1, 1, -1);
+		Path jar = directory.resolve("client.jar");
+		try (var out = new ZipOutputStream(Files.newOutputStream(jar))) {
+			add(out, "assets/minecraft/lang/en_us.json", "{\"container.inventory\":\"Inventory\"}");
+			add(out, "assets/minecraft/font/default.json", """
+					{"providers":[{"type":"bitmap","file":"minecraft:font/ascii.png","ascent":7,"chars":["I"]}]}
+					""");
+			out.putNextEntry(new ZipEntry("assets/minecraft/textures/font/ascii.png"));
+			ImageIO.write(image, "png", out);
+			out.closeEntry();
+		}
+		try (var assets = new ZipStack(jar.toFile(), null, List.of())) {
+			var localization = MapLocalization.load(new Configuration(), new MinecraftLanguageAssets(directory, uri -> fail("Unexpected download: " + uri)));
+			for (boolean glyphs : new boolean[] {true, false}) {
+				Path output = Files.createDirectories(directory.resolve(glyphs ? "glyphs" : "macsMinecraft"));
+				new WorldViewerAssets().write(assets, localization, "World0", output, output, false, glyphs, false);
+				assertEquals(glyphs, Files.isRegularFile(output.resolve(MinecraftFont.IMAGE)));
+				String script = Files.readString(output.resolve("localizations.js"));
+				assertEquals(glyphs, !script.contains("inventoryFont\\\":{}"), script);
+				assertEquals(glyphs, Files.readString(output.resolve("masks.js")).contains(MinecraftFont.IMAGE));
+			}
 		}
 	}
 

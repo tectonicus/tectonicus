@@ -194,13 +194,26 @@ public final class WorldViewerAssets {
 
 	void write(ZipStack assets, MapLocalization localization, String worldId, Path scriptsDir, Path imagesDir,
 			boolean hasFont, boolean usesBlockSignTextures) {
+		write(assets, localization, worldId, scriptsDir, imagesDir, hasFont, true, usesBlockSignTextures);
+	}
+
+	/**
+	 * @param hasFont whether imagesDir holds the legacy Font.png sheet
+	 * @param exportGlyphs whether to export the glyph atlas of the Minecraft and resource pack fonts; skipped when the
+	 *                     viewer draws Minecraft text with the Mac's Minecraft web font
+	 */
+	void write(ZipStack assets, MapLocalization localization, String worldId, Path scriptsDir, Path imagesDir,
+			boolean hasFont, boolean exportGlyphs, boolean usesBlockSignTextures) {
 		Map<String, String> translations = readTranslations(assets, localization, worldId);
-		for (int code = 32; code <= 126; code++) fontCharacters.add(code);
-		// Counts can use the map locale's numbering system.
-		addText(java.text.NumberFormat.getIntegerInstance(localization.locale()).format(1023456789));
-		MapLocalization.english().values().forEach(this::addText);
-		translations.values().forEach(this::addText);
-		Map<Integer, double[]> inventoryFont = MinecraftFont.write(assets, localization, fontCharacters, imagesDir.resolve(MinecraftFont.IMAGE));
+		Map<Integer, double[]> inventoryFont = Map.of();
+		if (exportGlyphs) {
+			for (int code = 32; code <= 126; code++) fontCharacters.add(code);
+			// Counts can use the map locale's numbering system.
+			addText(java.text.NumberFormat.getIntegerInstance(localization.locale()).format(1023456789));
+			MapLocalization.english().values().forEach(this::addText);
+			translations.values().forEach(this::addText);
+			inventoryFont = MinecraftFont.write(assets, localization, fontCharacters, imagesDir.resolve(MinecraftFont.IMAGE));
+		}
 		Map<String, String> masks = new TreeMap<>();
 		boolean fontAvailable = hasFont && Files.isRegularFile(imagesDir.resolve("Font.png"));
 		if (fontAvailable) addMask(masks, imagesDir, "Font.png");
@@ -236,9 +249,9 @@ public final class WorldViewerAssets {
 			}
 		}
 		Map<String, String> minecraftTranslations = localization.minecraftTranslations(assets);
+		addTranslations(translations, minecraftTranslations);
 		addTranslations(translations, packTranslations);
 		addTranslations(translations, localization.overrides());
-		addTranslations(translations, minecraftTranslations);
 		localization.logLanguage(assets, worldId, minecraftTranslations, packTranslations);
 		return translations;
 	}
