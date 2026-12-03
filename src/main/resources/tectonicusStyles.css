@@ -191,6 +191,40 @@ html, body, #map {
     text-align: center;
 }
 
+.beacon_popup .leaflet-popup-content {
+    max-width: calc(100vw - 64px);
+    overflow-wrap: anywhere;
+}
+
+.beacon_details {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+    width: min(230px, calc(100vw - 64px));
+}
+
+.beacon_details > img {
+    width: clamp(40px, 16vw, 64px);
+    height: auto;
+}
+
+.beacon_powers {
+    margin: 0;
+}
+
+.beacon_powers dd {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    align-items: start;
+    gap: 4px;
+    margin: 0;
+}
+
+.beacon_powers dd + dt {
+    margin-top: 6px;
+}
+
 .container_inventory {
     font-size: 0;
     line-height: 0;

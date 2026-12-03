@@ -71,6 +71,26 @@ test('translations are loaded once per world and remain distinct after switching
     }
 });
 
+test('beacon popup details keep effect labels and copy controls in separate sections', () => {
+    const {context, markers} = createAssetsViewer();
+    const layer = {...context.selectedLayer, worldId: 'World1', images: 'World1/Images/', localizationsScript: true};
+    const worldPos = {x: 0, y: 64, z: 0};
+    layer.beacons = [{worldPos, levels: 4, primaryEffect: 'speed', secondaryEffect: 'none'}];
+    context.registerWorldLocalizations('World1', {translations: {
+        'block.minecraft.beacon.primary': 'Primary beacon power',
+        'effect.minecraft.speed': 'Long localized effect name <II>'
+    }});
+    context.refreshBeaconMarkers(layer);
+
+    const html = markers[0].html();
+    assert.match(html, /class="beacon_details"/);
+    assert.match(html, /World1\/Images\/beacon_level_4\.png/);
+    assert.match(html, /<dt>Primary beacon power:<\/dt>/);
+    assert.match(html, /World1\/Images\/effects\/speed\.png[^>]*><span>Long localized effect name &lt;II&gt;<\/span>/);
+    assert.match(html, /World1\/Images\/effects\/none\.png[^>]*><span>None<\/span>/);
+    assert.match(html, /<\/dl>\s*<\/div><div class="marker_copy_controls">/);
+});
+
 test('sign popups use their world glyphs and preserve blank lines and literal fallback text', () => {
     const {context, markers} = createAssetsViewer(undefined, {protocol: 'file:'});
     const layer = {...context.selectedLayer, worldId: 'World1'};

@@ -873,28 +873,30 @@ function refreshRespawnAnchorMarkers(layer) {
 function refreshBeaconMarkers(layer) {
 	const group = markerGroups.beaconControlChecked;
 	group.clearLayers();
+	if (!layer.beacons.length) return;
 
-	// Beacon markers
-	for (i in layer.beacons) {
-		let beacon = layer.beacons[i];
-		let point = layer.projection.worldToMap(beacon.worldPos);
-
-		const icon = createWorldMarkerIcon('beacon.png', [17, 20], layer);
-
-		let marker;
-		if (beacon.levels > 0) {
-		    let primaryEffect = escapeHtml(beacon.primaryEffect !== "none" ? localize("effect.minecraft." + beacon.primaryEffect) : mapText('gui.none'));
-		    let secondaryEffect = escapeHtml(beacon.secondaryEffect !== "none" ? localize("effect.minecraft." + beacon.secondaryEffect) : mapText('gui.none'));
-
-		    marker = bindMarkerPopup(L.marker(point, { icon: icon }), `<p style="width:230px; height:64px"><img style="float:left; margin:4px;" src="${worldImageUrl('beacon_level_' + parseInt(beacon.levels) + '.png', layer)}" width="64" height="64" />
-		        ${escapeHtml(mapText('block.minecraft.beacon.primary'))}:<br /><img style="padding-right:4px; vertical-align:middle" src="${worldImageUrl('effects/' + beacon.primaryEffect + '.png', layer)}" />${primaryEffect}<br />
-		        ${escapeHtml(mapText('block.minecraft.beacon.secondary'))}:<br /><img style="padding-right:4px; vertical-align:middle" src="${worldImageUrl('effects/' + beacon.secondaryEffect + '.png', layer)}" />${secondaryEffect}</p>`, beacon.worldPos, layer);
-		} else {
-		    marker = bindMarkerPopup(L.marker(point, { icon: icon }), '<p class="center">' + escapeHtml(mapText('tectonicus.marker.beaconInactive')) + '</p>', beacon.worldPos, layer);
-		}
-
-		group.addLayer(marker);
+	const icon = createWorldMarkerIcon('beacon.png', [17, 20], layer);
+	for (const beacon of layer.beacons) {
+		const point = layer.projection.worldToMap(beacon.worldPos);
+		const popup = () => renderBeaconPopup(beacon, layer);
+		group.addLayer(bindMarkerPopup(L.marker(point, {icon}), popup, beacon.worldPos, layer, {className: 'beacon_popup'}));
 	}
+}
+
+function renderBeaconPopup(beacon, layer) {
+	const text = key => escapeHtml(mapText(key, {}, layer));
+	if (!(beacon.levels > 0)) return `<p class="center">${text('tectonicus.marker.beaconInactive')}</p>`;
+
+	const image = filename => escapeHtml(worldImageUrl(filename, layer));
+	const power = (type, effect) => {
+		const name = effect === 'none' ? text('gui.none') : text('effect.minecraft.' + effect);
+		return `<dt>${text('block.minecraft.beacon.' + type)}:</dt>
+			<dd><img src="${image('effects/' + effect + '.png')}" width="18" height="18" alt=""><span>${name}</span></dd>`;
+	};
+	return `<div class="beacon_details">
+		<img src="${image('beacon_level_' + Number(beacon.levels) + '.png')}" width="64" height="64" alt="">
+		<dl class="beacon_powers">${power('primary', beacon.primaryEffect)}${power('secondary', beacon.secondaryEffect)}</dl>
+	</div>`;
 }
 
 function refreshPortalMarkers(layer) {
