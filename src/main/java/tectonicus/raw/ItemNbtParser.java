@@ -50,7 +50,7 @@ final class ItemNbtParser {
 		int damage = NbtUtil.getShort(itemTag, "Damage", (short) 0);
 		if (legacy)
 			return parseLegacy(id, damage, count, slot, NbtUtil.getChild(itemTag, "tag", CompoundTag.class));
-		return new Item(id, damage, count, slot, parseItemComponents(itemTag));
+		return new Item(id, damage, count, slot, parseItemComponents(itemTag, false));
 	}
 
 	/** Converts an item saved before 1.13 to its 1.13 ID, as Minecraft does when it upgrades a world. */
@@ -93,10 +93,11 @@ final class ItemNbtParser {
 		return null;
 	}
 
-	static List<Object> parseItemComponents(CompoundTag itemTag) {
+	static List<Object> parseItemComponents(CompoundTag itemTag, boolean legacyColors) {
 		CompoundTag components = NbtUtil.getChild(itemTag, "components", CompoundTag.class);
 		return components != null ? parseComponentsTag(components)
-				: parseTagTag(NbtUtil.getChild(itemTag, "tag", CompoundTag.class), NbtUtil.getString(itemTag, "id", ""), false);
+				: parseTagTag(NbtUtil.getChild(itemTag, "tag", CompoundTag.class),
+						NbtUtil.getString(itemTag, "id", ""), legacyColors);
 	}
 
 	// 1.20.5 and later

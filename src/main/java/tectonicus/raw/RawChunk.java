@@ -62,6 +62,7 @@ import java.util.function.Predicate;
 import static tectonicus.raw.ItemNbtParser.parseItemComponents;
 
 import static tectonicus.Version.VERSION_13;
+import static tectonicus.Version.VERSION_17;
 import static tectonicus.Version.VERSION_18;
 import static tectonicus.Version.VERSION_26_3;
 import static tectonicus.Version.VERSION_UNKNOWN;
@@ -140,8 +141,9 @@ public class RawChunk {
 			 NBTInputStream nbtIn = new NBTInputStream(in, entityChunkData.getCompressionType())) {
 			Tag tag = nbtIn.readTag();
 			if (tag instanceof CompoundTag chunkTag) {
+				int entityDataVersion = NbtUtil.getInt(chunkTag, "DataVersion", VERSION_17.getDataVersion());
 				parseEntities(NbtUtil.getChild(chunkTag, "Entities", ListTag.class),
-						worldInfo.version().getNumVersion() >= VERSION_18.getNumVersion(), true);
+						worldInfo.version().getNumVersion() >= VERSION_18.getNumVersion(), entityDataVersion);
 			}
 		}
 	}
@@ -208,7 +210,7 @@ public class RawChunk {
 					ListTag entitiesTag = NbtUtil.getChild(level, "Entities", ListTag.class);
 					if (entitiesTag != null && !entitiesTag.getValue().isEmpty()) {
 						parseEntities(entitiesTag, worldInfo.version().getNumVersion() >= VERSION_18.getNumVersion(),
-								dataVersion >= VERSION_13.getDataVersion());
+								dataVersion);
 					}
 
 					ListTag tileEntitiesTag = NbtUtil.getChild(level, "TileEntities", ListTag.class);
@@ -251,9 +253,11 @@ public class RawChunk {
 		chunkZ = NbtUtil.getInt(tag, "zPos", 0);
 	}
 
-	private void parseEntities(ListTag entitiesTag, boolean is118, boolean usesSixWayFrameFacing) {
+	private void parseEntities(ListTag entitiesTag, boolean is118, int entityDataVersion) {
 		if (entitiesTag == null)
 			return;
+		boolean usesSixWayFrameFacing = entityDataVersion >= VERSION_13.getDataVersion();
+		boolean legacyItemColors = LegacyItems.isLegacy(entityDataVersion);
 
 		for (Tag t : entitiesTag.getValue()) {
 			if (t instanceof CompoundTag entity) {
@@ -375,7 +379,7 @@ public class RawChunk {
 								StringTag armorIdTag = NbtUtil.getChild(armorItemTag, "id", StringTag.class);
 								
 								if (armorIdTag != null) {
-									return new Item(armorIdTag.getValue(), parseItemComponents(armorItemTag));
+									return new Item(armorIdTag.getValue(), parseItemComponents(armorItemTag, legacyItemColors));
 								}
 							}
 							

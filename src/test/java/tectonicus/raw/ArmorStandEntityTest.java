@@ -12,10 +12,13 @@ import org.tectonicus.jnbt.*;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tectonicus.Minecraft;
 import tectonicus.Version;
+import tectonicus.blockTypes.Banner;
 import tectonicus.chunk.ChunkData;
+import tectonicus.world.Colors;
 import tectonicus.world.WorldInfo;
 
 import java.io.ByteArrayOutputStream;
@@ -46,6 +49,31 @@ class ArmorStandEntityTest {
 		assertFalse(stand.isShowArms());
 		assertEquals(new Vector3f(-10, 0, -10), stand.getLeftArmPose());
 		assertEquals(new Vector3f(-15, 0, 10), stand.getRightArmPose());
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+			"1343, 14, 4, false", // 1.12.2
+			"2230, 1, 11, false", // 1.15.2
+			"2724, 1, 11, true" // 1.17
+	})
+	void readsShieldColorsUsingTheEntityDataVersion(int dataVersion, int baseId, int patternColorId,
+			boolean separateEntities) throws Exception {
+		var stripe = new CompoundTag("", Map.of("Pattern", new StringTag("Pattern", "ts"),
+				"Color", new IntTag("Color", patternColorId)));
+		var design = new CompoundTag("BlockEntityTag", Map.of("Base", new IntTag("Base", baseId),
+				"Patterns", new ListTag("Patterns", CompoundTag.class, List.of(stripe))));
+		var shield = new CompoundTag("", Map.of("id", new StringTag("id", "minecraft:shield"),
+				"tag", new CompoundTag("tag", Map.of("BlockEntityTag", design))));
+		var tags = standTags();
+		tags.put("HandItems", new ListTag("HandItems", CompoundTag.class, List.of(shield, shield)));
+
+		var stand = read(tags, separateEntities, dataVersion);
+		for (Item held : List.of(stand.getMainHandItem(), stand.getOffHandItem())) {
+			assertEquals(Colors.ORANGE, held.getComponent(BaseColorTag.class).color());
+			assertEquals(List.of(new Banner.Pattern("ts", Colors.BLUE)),
+					held.getComponent(BannerPatternsTag.class).patterns());
+		}
 	}
 
 	@Test
@@ -95,18 +123,23 @@ class ArmorStandEntityTest {
 	}
 
 	private ArmorStandEntity read(Map<String, Tag> tags, boolean modern) throws Exception {
+		return read(tags, modern, (modern ? Version.VERSION_26_3 : Version.VERSION_16).getDataVersion());
+	}
+
+	private ArmorStandEntity read(Map<String, Tag> tags, boolean separateEntities, int dataVersion) throws Exception {
 		int previousHeight = Minecraft.getChunkHeight();
 		Minecraft.setChunkHeight(384);
 		try {
 			ListTag entities = new ListTag("Entities", CompoundTag.class, List.of(new CompoundTag("", tags)));
-			if (modern) {
+			var version = new IntTag("DataVersion", dataVersion);
+			if (separateEntities) {
 				var root = new CompoundTag("", Map.of("sections", new ListTag("sections", CompoundTag.class, List.of()),
 						"block_entities", new ListTag("block_entities", CompoundTag.class, List.of()), "yPos", new IntTag("yPos", -4)));
-				return new RawChunk(data(root), data(new CompoundTag("", Map.of("Entities", entities))), null,
+				return new RawChunk(data(root), data(new CompoundTag("", Map.of("Entities", entities, "DataVersion", version))), null,
 						new WorldInfo(Version.VERSION_26_3, false)).getArmorStands().getFirst();
 			}
 			var level = new CompoundTag("Level", Map.of("Sections", new ListTag("Sections", CompoundTag.class, List.of()), "Entities", entities));
-			return new RawChunk(data(new CompoundTag("", Map.of("Level", level))), null,
+			return new RawChunk(data(new CompoundTag("", Map.of("Level", level, "DataVersion", version))), null,
 					new WorldInfo(Version.VERSION_16, false)).getArmorStands().getFirst();
 		} finally {
 			Minecraft.setChunkHeight(previousHeight);
