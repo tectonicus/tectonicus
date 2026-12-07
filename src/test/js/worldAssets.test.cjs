@@ -86,9 +86,39 @@ test('beacon popup details keep effect labels and copy controls in separate sect
     assert.match(html, /class="beacon_details"/);
     assert.match(html, /World1\/Images\/beacon_level_4\.png/);
     assert.match(html, /<dt>Primary beacon power:<\/dt>/);
-    assert.match(html, /World1\/Images\/effects\/speed\.png[^>]*><span>Long localized effect name &lt;II&gt;<\/span>/);
-    assert.match(html, /World1\/Images\/effects\/none\.png[^>]*><span>None<\/span>/);
+    assert.match(html, /World1\/Images\/effects\/speed\.png[^>]*><div[^>]*aria-label="Long localized effect name &lt;II&gt;"/);
+    assert.match(html, /World1\/Images\/effects\/none\.png[^>]*><div[^>]*aria-label="None"/);
     assert.match(html, /<\/dl>\s*<\/div><div class="marker_copy_controls">/);
+});
+
+test('beacon popups render formatted effect names and glyphs from the marker world', () => {
+    const {context, markers} = createAssetsViewer();
+    const layer = {...context.selectedLayer, worldId: 'World1', images: 'World1/Images/', localizationsScript: true};
+    const worldPos = {x: 0, y: 64, z: 0};
+    layer.beacons = [{worldPos, levels: 4, primaryEffect: 'speed', secondaryEffect: 'none'}, {worldPos, levels: 0}];
+    const icon = '\u{f01a7}';
+    context.registerWorldLocalizations('World1', {
+        translations: {
+            'block.minecraft.beacon.primary': `\u00a7f${icon} \u00a7rSelected primary power`,
+            'effect.minecraft.speed': `\u00a7f${icon} \u00a7b\u00a7lSpeed <II>\u00a7r`
+        },
+        inventoryFont: {0: [32, 16], [icon.codePointAt(0)]: [16, 0, 8, 9, 9, 0, 1]}
+    });
+    context.refreshBeaconMarkers(layer);
+
+    const html = markers[0].html();
+    assert.match(html, /World1\/Images\/beacon_level_4\.png/);
+    assert.match(html, /<dt>Selected primary power:<\/dt>/);
+    assert.match(html, /World1\/Images\/effects\/speed\.png[^>]*><div[^>]*beacon_effect/);
+    assert.match(html, /World1\/Images\/InventoryFont\.png/);
+    assert.match(html, /mc_atlas_char mc_color_glyph/);
+    assert.match(html, /<span class="mc_text_colored mc_text_bold" style="color:#55ffff">Speed &lt;II&gt;<\/span>/);
+    assert.match(html, /World1\/Images\/effects\/none\.png[^>]*><div[^>]*beacon_effect/);
+    assert.match(html, /aria-label="None"/);
+    assert.doesNotMatch(html, /\u00a7/);
+    assert.equal((html.match(/<button /g) || []).length, 3);
+    assert.match(markers[1].html(), /Not Activated/);
+    assert.doesNotMatch(markers[1].html(), /<img/);
 });
 
 test('sign popups use their world glyphs and preserve blank lines and literal fallback text', () => {
@@ -245,6 +275,23 @@ test('partial map translations localize full phrases and keep custom names', () 
     assert.match(context.createContainerPopup({name: 'Chest', nameKey: 'container.chest', items: []}), /チェスト/);
     assert.doesNotMatch(context.createContainerPopup({name: 'Chest', items: []}), /チェスト/);
     assert.match(context.formatMapDuration(63000), /1 分.*3 秒/);
+});
+
+test('resource pack decorations stay in glyph-rendered inventories and out of plain map labels', () => {
+    const {context} = createAssetsViewer(undefined, {
+        contents: [{worldId: 'World0', localizationsScript: 'Scripts/World0/localizations.js'}]
+    });
+    const glyph = '\u{f0215}';
+    const decorated = '\u00a7f' + glyph + ' \u00a7r';
+    context.registerWorldLocalizations('World0', {
+        translations: {'advancements.nether.root.title': decorated + 'Nether\u00a7r',
+            'container.chest': decorated + 'Chest\u00a7r'},
+        inventoryFont: {0: [32, 16], [glyph.codePointAt(0)]: [16, 0, 8, 9, 9, 0, 1]}
+    });
+    assert.equal(context.mapText('advancements.nether.root.title'), 'Nether');
+    const html = context.createContainerPopup({name: 'Chest', nameKey: 'container.chest', items: []});
+    assert.match(html, /mc_color_glyph/);
+    assert.doesNotMatch(html, /\u00a7/);
 });
 
 test('Minecraft language codes unsupported by Intl keep their text and use English formatting', () => {

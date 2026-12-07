@@ -245,8 +245,15 @@ function localize(key, fallbackString, layer = activeBaseLayer) {
 }
 
 function mapText(key, values = {}, layer = activeBaseLayer, fallback = mapEnglish[key]) {
-    return String(localize(key, fallback, layer)).replace(/\{(\w+)\}/g, (match, name) =>
+    return plainMinecraftText(String(localize(key, fallback, layer))).replace(/\{(\w+)\}/g, (match, name) =>
         Object.hasOwn(values, name) ? String(values[name]) : match);
+}
+
+const legacyFormatting = /\u00a7([0-9a-fk-or])/gi;
+
+function plainMinecraftText(text) {
+    // Ordinary map labels use browser fonts, which cannot draw a resource pack's private-use glyphs.
+    return text.replace(legacyFormatting, '').replace(/\p{Private_Use}/gu, '').trim();
 }
 
 function formatMapNumber(value, options) {
@@ -363,7 +370,7 @@ function minecraftTextRuns(text, colors) {
             formatted.push({text: visible, plain, color: legacyColor ?? run.color,
                 classes: [...(legacyColor ? ['mc_text_colored'] : []), ...formats].filter(format => format !== 'k')});
         };
-        for (const match of run.text.matchAll(/\u00a7([0-9a-fk-or])/gi)) {
+        for (const match of run.text.matchAll(legacyFormatting)) {
             append(match.index);
             const code = match[1].toLowerCase();
             if (code === 'r' || /^[0-9a-f]$/.test(code)) {
@@ -514,7 +521,7 @@ function createContainerPopup(container) {
                 ? '<div class="container_inventory large"><div class="container_inventory_scaler"><img src="' + worldImageUrl('LargeChest.png') + '" />'
                 : '<div class="container_inventory"><div class="container_inventory_scaler"><img src="' + worldImageUrl('SmallChest.png') + '" />';
 
-        const name = container.nameKey ? mapText(container.nameKey, {}, activeBaseLayer, container.name) : container.name;
+        const name = container.nameKey ? localize(container.nameKey, container.name) : container.name;
         markerPopup += renderMinecraftText(name, 'container_name');
 
         const items = new Map(container.items.map(item => [item.slot, item]));

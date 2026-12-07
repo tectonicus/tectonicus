@@ -889,9 +889,10 @@ function renderBeaconPopup(beacon, layer) {
 
 	const image = filename => escapeHtml(worldImageUrl(filename, layer));
 	const power = (type, effect) => {
-		const name = effect === 'none' ? text('gui.none') : text('effect.minecraft.' + effect);
+		const key = effect === 'none' ? 'gui.none' : 'effect.minecraft.' + effect;
+		const name = renderMinecraftText(localize(key, mapEnglish[key], layer), 'beacon_effect', layer);
 		return `<dt>${text('block.minecraft.beacon.' + type)}:</dt>
-			<dd><img src="${image('effects/' + effect + '.png')}" width="18" height="18" alt=""><span>${name}</span></dd>`;
+			<dd><img src="${image('effects/' + effect + '.png')}" width="18" height="18" alt="">${name}</dd>`;
 	};
 	return `<div class="beacon_details">
 		<img src="${image('beacon_level_' + Number(beacon.levels) + '.png')}" width="64" height="64" alt="">

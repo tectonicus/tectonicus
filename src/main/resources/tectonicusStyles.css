@@ -225,6 +225,29 @@ html, body, #map {
     margin-top: 6px;
 }
 
+.beacon_powers .beacon_effect {
+    position: static;
+    color: inherit;
+    font-size: 8px;
+    line-height: 10px;
+    white-space: pre-wrap;
+    zoom: 1.5;
+}
+
+.beacon_effect .mc_char:not(.mc_text_colored),
+.beacon_effect .mc_color_glyph {
+    filter: none;
+}
+
+.beacon_effect .mc_char::before {
+    background: currentColor;
+}
+
+.beacon_effect.mc_text,
+.beacon_effect.mc_text span:not(.mc_text_colored) {
+    text-shadow: none;
+}
+
 .container_inventory {
     font-size: 0;
     line-height: 0;
