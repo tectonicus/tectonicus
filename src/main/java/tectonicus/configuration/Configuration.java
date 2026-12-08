@@ -90,6 +90,9 @@ public class Configuration implements Callable<Configuration> {
 	@Option(names = {"-o", "--outputDir", "outputDir"}, paramLabel = "<String>")
 	private File outputDir;
 
+	/** Whether outputDir was set in the config file or on the command line, rather than left at its default. */
+	private boolean outputDirConfigured;
+
 	@Option(names = {"-w", "--worldDir", "worldDir"}, paramLabel = "<String>")
 	private File worldDir;
 
@@ -245,6 +248,8 @@ public class Configuration implements Callable<Configuration> {
 	public void applyCommandLineOverrides(ParseResult options) {
 		// Colors reads the palette from Minecraft, so publish the final XML/command-line value there.
 		Minecraft.setUseOldColorPalette(useOldColorPalette);
+		if (options.hasMatchedOption("--outputDir"))
+			outputDirConfigured = true;
 		for (WorldConfig world : worlds) {
 			if (options.hasMatchedOption("--minecraftJar"))
 				world.setMinecraftJar(minecraftJar);

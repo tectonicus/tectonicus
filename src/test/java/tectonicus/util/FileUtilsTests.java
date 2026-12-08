@@ -21,6 +21,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.Is.is;
 import static org.hamcrest.core.IsEqual.equalTo;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -78,42 +79,23 @@ class FileUtilsTests {
 	}
 
 	@Test
-	void eraseIsSafeForDedicatedOutputDir(@TempDir Path temp) throws IOException {
-		Path out = Files.createDirectories(temp.resolve("map"));
-		Path world = Files.createDirectories(temp.resolve("world"));
+	void eraseDirectoryReportsDanglingLinkedRoot(@TempDir Path temp) throws IOException {
+		Path link = temp.resolve("out");
+		assumeTrue(tryLink(link, temp.resolve("missing")));
 
-		assertTrue(FileUtils.findEraseHazard(out.toFile(), temp.resolve("work"), temp.resolve("home"), List.of(world)).isEmpty());
+		assertThrows(IOException.class, () -> FileUtils.eraseDirectory(link));
+		assertFalse(FileUtils.deleteDirectory(link.toFile()));
 	}
 
 	@Test
-	void eraseRefusesWorkingDirectory(@TempDir Path temp) throws IOException {
-		Path work = Files.createDirectories(temp.resolve("work"));
+	void eraseDirectoryRejectsAFile(@TempDir Path temp) throws IOException {
+		Path file = Files.writeString(temp.resolve("map.html"), "x");
 
-		assertTrue(FileUtils.findEraseHazard(work.toFile(), work, temp.resolve("home"), List.of()).isPresent());
-		assertTrue(FileUtils.findEraseHazard(temp.toFile(), work, temp.resolve("home"), List.of()).isPresent());
+		assertThrows(IOException.class, () -> FileUtils.eraseDirectory(file));
+		assertTrue(Files.exists(file));
 	}
 
-	@Test
-	void eraseRefusesHomeAndFilesystemRoot(@TempDir Path temp) {
-		assertTrue(FileUtils.findEraseHazard(temp.toFile(), temp.resolve("work"), temp, List.of()).isPresent());
-		Path root = temp.toAbsolutePath().getRoot();
-		assertTrue(FileUtils.findEraseHazard(root.toFile(), temp.resolve("work"), temp.resolve("home"), List.of()).isPresent());
-	}
-
-	@Test
-	void eraseRefusesFolderHoldingProtectedInputs(@TempDir Path temp) throws IOException {
-		Path out = Files.createDirectories(temp.resolve("out"));
-		Path config = Files.writeString(out.resolve("tectonicus.xml"), "<tectonicus/>");
-
-		assertTrue(FileUtils.findEraseHazard(out.toFile(), temp.resolve("work"), temp.resolve("home"), List.of(config)).isPresent());
-	}
-
-	@Test
-	void eraseIgnoresMissingOutputDir(@TempDir Path temp) {
-		assertTrue(FileUtils.findEraseHazard(temp.resolve("missing").toFile(), temp, temp, List.of()).isEmpty());
-	}
-
-	private static boolean tryLink(Path link, Path target) {
+	static boolean tryLink(Path link, Path target) {
 		try {
 			Files.createSymbolicLink(link, target);
 			return true;

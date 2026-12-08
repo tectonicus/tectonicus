@@ -20,12 +20,13 @@ import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.StandardCopyOption;
-import java.util.Collection;
-import java.util.Optional;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 @Slf4j
@@ -36,110 +37,80 @@ public class FileUtils
 	private final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
 	/**
-	 * Deletes a directory and everything in it. Symbolic links (and Windows junctions) inside the directory are
-	 * removed as links: their targets are never entered or deleted. If {@code path} itself is a symbolic link, the
-	 * contents of the directory it points to are deleted, but that directory and the link are kept, so a cache or
-	 * output folder that was deliberately moved elsewhere stays where it is.
+	 * Deletes a directory and everything in it, logging any failure. See {@link #eraseDirectory} for how links are
+	 * treated.
 	 *
 	 * @return whether everything was deleted
 	 */
 	public boolean deleteDirectory(File path)
 	{
-		Path root = path.toPath();
-		if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS))
+		try {
+			eraseDirectory(path.toPath());
 			return true;
-
-		final boolean keepRoot = Files.isSymbolicLink(root);
-		final Path start;
-		try {
-			start = keepRoot ? root.toRealPath() : root;
 		} catch (IOException e) {
-			// A dangling link: nothing behind it to delete.
-			log.warn("Could not resolve {}: {}", root, e.toString());
+			log.warn("Could not delete {}: {}", path, e.getMessage());
 			return false;
 		}
-		if (!Files.isDirectory(start, LinkOption.NOFOLLOW_LINKS)) {
-			log.warn("Not deleting {}: it is not a directory", root);
-			return false;
-		}
-
-		final boolean[] ok = {true};
-		try {
-			// walkFileTree does not follow links unless asked to, so links are visited as files and deleted as links.
-			Files.walkFileTree(start, new SimpleFileVisitor<>() {
-				@Override
-				public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-					delete(file);
-					return FileVisitResult.CONTINUE;
-				}
-
-				@Override
-				public FileVisitResult visitFileFailed(Path file, IOException e) {
-					log.warn("Could not read {}: {}", file, e.toString());
-					ok[0] = false;
-					return FileVisitResult.CONTINUE;
-				}
-
-				@Override
-				public FileVisitResult postVisitDirectory(Path dir, IOException e) {
-					if (e != null) {
-						log.warn("Could not list {}: {}", dir, e.toString());
-						ok[0] = false;
-					}
-					if (!(keepRoot && dir.equals(start)))
-						delete(dir);
-					return FileVisitResult.CONTINUE;
-				}
-
-				private void delete(Path file) {
-					try {
-						Files.deleteIfExists(file);
-					} catch (IOException e) {
-						log.warn("Could not delete {}: {}", file, e.toString());
-						ok[0] = false;
-					}
-				}
-			});
-		} catch (IOException e) {
-			log.warn("Could not delete {}: {}", root, e.toString());
-			return false;
-		}
-		return ok[0];
 	}
 
 	/**
-	 * Checks whether erasing {@code dir} would delete more than a dedicated output folder: a filesystem root, the
-	 * user's home folder, the working directory, or a folder that holds any of {@code protectedPaths} (such as the
-	 * world, the config file or the Minecraft jar). Each of these also counts when {@code dir} is one of its
-	 * ancestors.
+	 * Deletes a directory and everything in it, and throws if anything could not be read or deleted. Symbolic links
+	 * (and Windows junctions) inside the directory are removed as links: their targets are never entered or deleted.
+	 * If {@code root} itself is a symbolic link, the contents of the directory it points to are deleted, but that
+	 * directory and the link are kept, so a cache or output folder that was deliberately moved elsewhere stays
+	 * where it is. A missing {@code root} is not an error.
 	 *
-	 * @return why erasing is unsafe, or empty if it is safe
+	 * @throws IOException naming the first failure, with any later ones attached as suppressed exceptions
 	 */
-	public Optional<String> findEraseHazard(File dir, Path workingDir, Path homeDir, Collection<Path> protectedPaths)
+	public void eraseDirectory(Path root) throws IOException
 	{
-		Path target = canonical(dir.toPath());
-		if (!Files.exists(target))
-			return Optional.empty();
-		if (target.getParent() == null)
-			return Optional.of("it is a filesystem root");
-		if (homeDir != null && canonical(homeDir).startsWith(target))
-			return Optional.of("it is or contains your home folder (" + homeDir + ")");
-		if (workingDir != null && canonical(workingDir).startsWith(target))
-			return Optional.of("it is or contains the working directory (" + workingDir + ")");
-		for (Path path : protectedPaths) {
-			if (path != null && canonical(path).startsWith(target))
-				return Optional.of("it contains " + path);
-		}
-		return Optional.empty();
-	}
+		if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS))
+			return;
 
-	private Path canonical(Path path)
-	{
-		Path absolute = path.toAbsolutePath().normalize();
-		try {
-			return absolute.toRealPath();
-		} catch (IOException e) {
-			return absolute;
+		final boolean keepRoot = Files.isSymbolicLink(root);
+		// Throws for a dangling link: there is nothing behind it to delete, which the caller should hear about.
+		final Path start = keepRoot ? root.toRealPath() : root;
+		if (!Files.isDirectory(start, LinkOption.NOFOLLOW_LINKS))
+			throw new NotDirectoryException(root.toString());
+
+		final List<IOException> failures = new ArrayList<>();
+		// walkFileTree does not follow links unless asked to, so links are visited as files and deleted as links.
+		Files.walkFileTree(start, new SimpleFileVisitor<>() {
+			@Override
+			public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+				delete(file);
+				return FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult visitFileFailed(Path file, IOException e) {
+				failures.add(e);
+				return FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+				if (e != null)
+					failures.add(e);
+				if (!(keepRoot && dir.equals(start)))
+					delete(dir);
+				return FileVisitResult.CONTINUE;
+			}
+
+			private void delete(Path file) {
+				try {
+					Files.deleteIfExists(file);
+				} catch (IOException e) {
+					failures.add(e);
+				}
+			}
+		});
+
+		if (!failures.isEmpty()) {
+			IOException error = new IOException("Could not delete " + failures.size() + " item(s) under " + root
+					+ ", first: " + failures.getFirst(), failures.getFirst());
+			failures.stream().skip(1).forEach(error::addSuppressed);
+			throw error;
 		}
 	}
 	
