@@ -21,6 +21,7 @@ import tectonicus.configuration.DimensionInfo;
 import tectonicus.configuration.Configuration;
 import tectonicus.configuration.LayerConfig;
 import tectonicus.configuration.DimensionConfig;
+import tectonicus.configuration.WorldConfig;
 import tectonicus.configuration.XmlConfigurationParser;
 import tectonicus.gui.Gui;
 import tectonicus.raw.LevelDat;
@@ -40,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashSet;
@@ -78,6 +80,35 @@ public class TectonicusApp
 				getProperty("awt.toolkit"));
 	}
 	
+	/** Inputs that must survive erasing the output dir: worlds, the config, the Minecraft jars, packs, mods and Tectonicus itself. */
+	private static List<Path> erasePreservedPaths(Configuration config)
+	{
+		List<Path> paths = new ArrayList<>();
+		if (config.getConfigFile() != null)
+			paths.add(config.getConfigFile());
+		addPath(paths, config.getWorldDir());
+		addPath(paths, config.getMinecraftJar());
+		config.getTexturePacks().forEach(pack -> addPath(paths, pack));
+		for (WorldConfig world : config.getWorlds()) {
+			addPath(paths, world.getWorldDir());
+			addPath(paths, world.getMinecraftJar());
+			world.getTexturePacks().forEach(pack -> addPath(paths, pack));
+			world.getModJars().forEach(mod -> addPath(paths, mod));
+		}
+		try {
+			paths.add(Paths.get(TectonicusApp.class.getProtectionDomain().getCodeSource().getLocation().toURI()));
+		} catch (Exception e) {
+			log.debug("Could not find the Tectonicus jar location", e);
+		}
+		return paths;
+	}
+
+	private static void addPath(List<Path> paths, File file)
+	{
+		if (file != null)
+			paths.add(file.toPath());
+	}
+
 	private static String getProperty(String key)
 	{
 		String result = "";
@@ -122,9 +153,17 @@ public class TectonicusApp
 				// Do this first before we attempt to load any caches
 				if (config.eraseOutputDir())
 				{
-					log.info("Deleting output dir: {}", config.getOutputDir().getAbsolutePath());
+					File outputDir = config.getOutputDir();
+					var hazard = FileUtils.findEraseHazard(outputDir, Paths.get("").toAbsolutePath(),
+							Paths.get(System.getProperty("user.home")), erasePreservedPaths(config));
+					if (hazard.isPresent())
+						throw new IllegalStateException("Refusing to erase output dir " + outputDir.getAbsolutePath() + ": "
+								+ hazard.get() + ". Set outputDir to a folder used only for the map, or turn off eraseOutputDir.");
+
+					log.info("Deleting output dir: {}", outputDir.getAbsolutePath());
 					
-					FileUtils.deleteDirectory(config.getOutputDir());
+					if (!FileUtils.deleteDirectory(outputDir))
+						log.warn("Some files in {} could not be deleted", outputDir.getAbsolutePath());
 				}
 				
 				tileRenderer = new TileRenderer(config, new CommandLineOutput(), hashAlgorithm, mapLocalization);

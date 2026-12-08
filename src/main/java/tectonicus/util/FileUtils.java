@@ -17,8 +17,15 @@ import tectonicus.TectonicusApp;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.StandardCopyOption;
+import java.util.Collection;
+import java.util.Optional;
 import java.util.Set;
 
 @Slf4j
@@ -28,21 +35,112 @@ public class FileUtils
 	@Getter
 	private final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
+	/**
+	 * Deletes a directory and everything in it. Symbolic links (and Windows junctions) inside the directory are
+	 * removed as links: their targets are never entered or deleted. If {@code path} itself is a symbolic link, the
+	 * contents of the directory it points to are deleted, but that directory and the link are kept, so a cache or
+	 * output folder that was deliberately moved elsewhere stays where it is.
+	 *
+	 * @return whether everything was deleted
+	 */
 	public boolean deleteDirectory(File path)
 	{
-		if (!path.exists())
+		Path root = path.toPath();
+		if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS))
 			return true;
 
-		File[] files = path.listFiles();
-		for (File file : files) {
-			if (file.isDirectory()) {
-				deleteDirectory(file);
-			} else {
-				file.delete();
-			}
+		final boolean keepRoot = Files.isSymbolicLink(root);
+		final Path start;
+		try {
+			start = keepRoot ? root.toRealPath() : root;
+		} catch (IOException e) {
+			// A dangling link: nothing behind it to delete.
+			log.warn("Could not resolve {}: {}", root, e.toString());
+			return false;
+		}
+		if (!Files.isDirectory(start, LinkOption.NOFOLLOW_LINKS)) {
+			log.warn("Not deleting {}: it is not a directory", root);
+			return false;
 		}
 
-		return path.delete();
+		final boolean[] ok = {true};
+		try {
+			// walkFileTree does not follow links unless asked to, so links are visited as files and deleted as links.
+			Files.walkFileTree(start, new SimpleFileVisitor<>() {
+				@Override
+				public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+					delete(file);
+					return FileVisitResult.CONTINUE;
+				}
+
+				@Override
+				public FileVisitResult visitFileFailed(Path file, IOException e) {
+					log.warn("Could not read {}: {}", file, e.toString());
+					ok[0] = false;
+					return FileVisitResult.CONTINUE;
+				}
+
+				@Override
+				public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+					if (e != null) {
+						log.warn("Could not list {}: {}", dir, e.toString());
+						ok[0] = false;
+					}
+					if (!(keepRoot && dir.equals(start)))
+						delete(dir);
+					return FileVisitResult.CONTINUE;
+				}
+
+				private void delete(Path file) {
+					try {
+						Files.deleteIfExists(file);
+					} catch (IOException e) {
+						log.warn("Could not delete {}: {}", file, e.toString());
+						ok[0] = false;
+					}
+				}
+			});
+		} catch (IOException e) {
+			log.warn("Could not delete {}: {}", root, e.toString());
+			return false;
+		}
+		return ok[0];
+	}
+
+	/**
+	 * Checks whether erasing {@code dir} would delete more than a dedicated output folder: a filesystem root, the
+	 * user's home folder, the working directory, or a folder that holds any of {@code protectedPaths} (such as the
+	 * world, the config file or the Minecraft jar). Each of these also counts when {@code dir} is one of its
+	 * ancestors.
+	 *
+	 * @return why erasing is unsafe, or empty if it is safe
+	 */
+	public Optional<String> findEraseHazard(File dir, Path workingDir, Path homeDir, Collection<Path> protectedPaths)
+	{
+		Path target = canonical(dir.toPath());
+		if (!Files.exists(target))
+			return Optional.empty();
+		if (target.getParent() == null)
+			return Optional.of("it is a filesystem root");
+		if (homeDir != null && canonical(homeDir).startsWith(target))
+			return Optional.of("it is or contains your home folder (" + homeDir + ")");
+		if (workingDir != null && canonical(workingDir).startsWith(target))
+			return Optional.of("it is or contains the working directory (" + workingDir + ")");
+		for (Path path : protectedPaths) {
+			if (path != null && canonical(path).startsWith(target))
+				return Optional.of("it contains " + path);
+		}
+		return Optional.empty();
+	}
+
+	private Path canonical(Path path)
+	{
+		Path absolute = path.toAbsolutePath().normalize();
+		try {
+			return absolute.toRealPath();
+		} catch (IOException e) {
+			return absolute;
+		}
 	}
 	
 	public void ensureExists(File dir)
