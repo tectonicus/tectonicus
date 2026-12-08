@@ -9,12 +9,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tectonicus.PlayerIconAssembler;
 import tectonicus.cache.PlayerSkinCache;
+import tectonicus.cache.SkinServer;
 import tectonicus.configuration.Configuration;
 import tectonicus.configuration.DimensionConfig;
 import tectonicus.raw.Player;
 import tectonicus.util.OutputResourcesUtil;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.file.Files;
@@ -71,19 +71,18 @@ class PlayerLoadingTest {
 	void loadsPlayerHeadTexturesFromTheirUrlsWithoutAccountProfiles() throws Exception {
 		Configuration config = new Configuration();
 		config.setCacheDir(directory.toFile());
-		PlayerSkinCache cache = new PlayerSkinCache(config, null);
+		PlayerSkinCache cache = new PlayerSkinCache(config, null, SkinServer.HOSTS);
 		var skin = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
-		Path firstTexture = directory.resolve("first.png");
-		Path secondTexture = directory.resolve("second.png");
+		SkinServer server = new SkinServer();
 		skin.setRGB(0, 0, 0xffff0000);
-		ImageIO.write(skin, "png", firstTexture.toFile());
+		String firstTexture = server.serve("/first.png", skin);
 		skin.setRGB(0, 0, 0xff00ff00);
-		ImageIO.write(skin, "png", secondTexture.toFile());
+		String secondTexture = server.serve("/second.png", skin);
 
-		var noName = new Player("", "uuid", firstTexture.toUri().toString());
-		var noUuid = new Player("Alex", "", secondTexture.toUri().toString());
-		var noIdentity = new Player("", "", secondTexture.toUri().toString());
-		try {
+		var noName = new Player("", "uuid", firstTexture);
+		var noUuid = new Player("Alex", "", secondTexture);
+		var noIdentity = new Player("", "", secondTexture);
+		try (server) {
 			assertEquals(0xffff0000, cache.fetchSkin(noName).getRGB(0, 0));
 			assertEquals(0xff00ff00, cache.fetchSkin(noUuid).getRGB(0, 0));
 			assertEquals(0xff00ff00, cache.fetchSkin(noIdentity).getRGB(0, 0));

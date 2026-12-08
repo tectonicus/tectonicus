@@ -21,6 +21,8 @@ import tectonicus.raw.Player;
 import tectonicus.util.ImageUtils;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.OutputKeys;
@@ -29,12 +31,14 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -44,8 +48,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -57,8 +64,16 @@ public class PlayerSkinCache
 	private static final int INDEX_VERSION = 1;
 	
 	public static final long MAX_AGE_BEFORE_REFRESH = 1000L * 60 * 60 * 24; // 24 hours
+
+	/** Mojang serves every skin, including player head textures, from this host. */
+	public static final Set<String> SKIN_HOSTS = Set.of("textures.minecraft.net");
+	/** Skin PNGs are a few kilobytes; anything much larger is not a skin. */
+	static final int MAX_SKIN_BYTES = 64 * 1024;
+	private static final int MAX_REDIRECTS = 5;
 	
 	private final File cacheDir;
+	private final Set<String> skinHosts;
+	private final Set<String> rejectedUrls = ConcurrentHashMap.newKeySet();
 	
 	private final Map<String, CacheEntry> skinCache;
 	private final Cache<String, Optional<BufferedImage>> skinsByUuid = Caffeine.newBuilder().maximumSize(256)
@@ -70,6 +85,13 @@ public class PlayerSkinCache
 	
 	public PlayerSkinCache(Configuration config, MessageDigest hashAlgorithm)
 	{
+		this(config, hashAlgorithm, SKIN_HOSTS);
+	}
+
+	/** Allows skins from other hosts, so tests can serve skins locally. */
+	public PlayerSkinCache(Configuration config, MessageDigest hashAlgorithm, Set<String> skinHosts)
+	{
+		this.skinHosts = Set.copyOf(skinHosts);
 		cacheDir = new File(config.getCacheDir(), "skinCache");
 		cacheDir.mkdirs();
 		
@@ -280,11 +302,11 @@ public class PlayerSkinCache
 
 	/** Heads specify a particular texture, which can differ from the player's current skin. */
 	public BufferedImage fetchHeadSkin(String skinUrl) {
-		return hasSkinUrl(skinUrl) ? ImageUtils.copy(loadHeadSkinAsync(skinUrl).join().orElse(null)) : null;
+		return isAllowedSkinUrl(skinUrl) ? ImageUtils.copy(loadHeadSkinAsync(skinUrl).join().orElse(null)) : null;
 	}
 
 	public void prefetchHeadSkin(String skinUrl) {
-		if (hasSkinUrl(skinUrl))
+		if (isAllowedSkinUrl(skinUrl))
 			loadHeadSkinAsync(skinUrl);
 	}
 
@@ -294,6 +316,35 @@ public class PlayerSkinCache
 
 	private static boolean hasSkinUrl(String url) {
 		return url != null && !url.isBlank() && !url.equals("null");
+	}
+
+	/**
+	 * Skin URLs come from world NBT and player profiles, so only fetch plain HTTP(S) URLs on the skin host.
+	 * This keeps a crafted world from reading local files or reaching other servers.
+	 */
+	boolean isAllowedSkinUrl(String url) {
+		if (!hasSkinUrl(url))
+			return false;
+		boolean allowed = isAllowedSkinUri(url);
+		if (!allowed && rejectedUrls.add(url))
+			log.warn("Ignoring skin URL that is not on {}: {}", skinHosts, url);
+		return allowed;
+	}
+
+	private boolean isAllowedSkinUri(String location) {
+		try {
+			return isAllowedSkinUri(new URI(location));
+		} catch (URISyntaxException e) {
+			return false;
+		}
+	}
+
+	private boolean isAllowedSkinUri(URI uri) {
+		String scheme = uri.getScheme();
+		String host = uri.getHost();
+		return scheme != null && host != null && uri.getRawUserInfo() == null
+				&& (scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("http"))
+				&& skinHosts.contains(host.toLowerCase(Locale.ROOT));
 	}
 
 	private Optional<BufferedImage> loadHeadSkin(String skinUrl) {
@@ -340,36 +391,83 @@ public class PlayerSkinCache
 	
 	private BufferedImage fetchSkinFromNetwork(String skinURL)
 	{
-		if (!hasSkinUrl(skinURL))
+		if (!isAllowedSkinUrl(skinURL))
 			return null;
+		HttpURLConnection remote = null;
 		try
 		{
-			URLConnection remote = openConnection(skinURL);
+			remote = openConnection(skinURL);
 			try (InputStream skinStream = remote.getInputStream()) {
-				return ImageIO.read(skinStream);
+				return decodeSkin(readSkinBytes(remote, skinStream));
 			}
 		}
-		catch (Exception e) {}
+		catch (Exception e) {
+			log.debug("Could not fetch skin {}", skinURL, e);
+		}
+		finally {
+			if (remote != null)
+				remote.disconnect();
+		}
 		
 		return null;
 	}
 	
-	private static URLConnection openConnection(String location) throws IOException {
-		URI url = URI.create(location);
-		for (int redirects = 0; redirects <= 5; redirects++) {
-			URLConnection connection = url.toURL().openConnection();
+	private HttpURLConnection openConnection(String location) throws IOException {
+		URI url;
+		try {
+			url = new URI(location);
+		} catch (URISyntaxException e) {
+			throw new IOException("Invalid skin URL", e);
+		}
+		for (int redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+			// Check every hop, so a redirect can't leave the skin host.
+			if (!isAllowedSkinUri(url))
+				throw new IOException("Skin URL is not on an allowed host: " + url);
+			if (!(url.toURL().openConnection() instanceof HttpURLConnection connection))
+				throw new IOException("Skin URL is not HTTP: " + url);
 			connection.setConnectTimeout(5_000);
 			connection.setReadTimeout(5_000);
-			if (connection instanceof HttpURLConnection http)
-				http.setInstanceFollowRedirects(false);
+			connection.setInstanceFollowRedirects(false);
 			String redirect = connection.getHeaderField("Location");
 			if (redirect == null)
 				return connection;
-			if (connection instanceof HttpURLConnection http)
-				http.disconnect();
-			url = url.resolve(redirect);
+			connection.disconnect();
+			try {
+				url = url.resolve(redirect);
+			} catch (IllegalArgumentException e) {
+				throw new IOException("Invalid skin redirect", e);
+			}
 		}
 		throw new IOException("Too many redirects fetching player skin");
+	}
+
+	private static byte[] readSkinBytes(URLConnection connection, InputStream in) throws IOException {
+		if (connection.getContentLengthLong() > MAX_SKIN_BYTES)
+			throw new IOException("Skin is larger than " + MAX_SKIN_BYTES + " bytes");
+		byte[] bytes = in.readNBytes(MAX_SKIN_BYTES + 1);
+		if (bytes.length > MAX_SKIN_BYTES)
+			throw new IOException("Skin is larger than " + MAX_SKIN_BYTES + " bytes");
+		return bytes;
+	}
+
+	/** Decodes a skin, checking its dimensions first so a small file can't expand into a huge image. */
+	static BufferedImage decodeSkin(byte[] bytes) throws IOException {
+		try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+			Iterator<ImageReader> readers = input == null ? null : ImageIO.getImageReaders(input);
+			if (readers == null || !readers.hasNext())
+				throw new IOException("Skin is not a readable image");
+			ImageReader reader = readers.next();
+			try {
+				reader.setInput(input, true, true);
+				int width = reader.getWidth(0);
+				int height = reader.getHeight(0);
+				if (width != 64 || height != 64 && height != 32)
+					throw new IOException("Skin is " + width + "x" + height + ", not 64x64 or 64x32");
+				return reader.read(0);
+			} finally {
+				reader.dispose();
+			}
+		}
 	}
 	
 	public static class CacheEntry
