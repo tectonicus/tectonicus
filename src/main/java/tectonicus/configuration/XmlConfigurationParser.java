@@ -132,8 +132,10 @@ public class XmlConfigurationParser
 			config.setUseOldColorPalette(useOldColorPalette);
 			Minecraft.setUseOldColorPalette(useOldColorPalette);
 			
-			File outputDir = parseOutputDir( getString(configNode, "outputDir") );
+			String outputDirAttribute = getString(configNode, "outputDir");
+			File outputDir = parseOutputDir(outputDirAttribute);
 			config.setOutputDir(outputDir);
+			config.setOutputDirConfigured(outputDirAttribute != null && !outputDirAttribute.isBlank());
 
 			config.setOutputHtmlName(getString(configNode, "outputHtmlName", "map.html"));
 			config.setHtmlTitle(getString(configNode, "htmlTitle", null));

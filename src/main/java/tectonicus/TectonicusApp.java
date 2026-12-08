@@ -28,6 +28,7 @@ import tectonicus.raw.Player;
 import tectonicus.texture.ZipStack;
 import tectonicus.util.FileUtils;
 import tectonicus.util.DirUtils;
+import tectonicus.util.OutputDirEraser;
 import tectonicus.util.OutputResourcesUtil;
 import tectonicus.util.Util;
 import tectonicus.world.World;
@@ -122,9 +123,7 @@ public class TectonicusApp
 				// Do this first before we attempt to load any caches
 				if (config.eraseOutputDir())
 				{
-					log.info("Deleting output dir: {}", config.getOutputDir().getAbsolutePath());
-					
-					FileUtils.deleteDirectory(config.getOutputDir());
+					OutputDirEraser.erase(config, Paths.get("").toAbsolutePath(), Paths.get(System.getProperty("user.home")));
 				}
 				
 				tileRenderer = new TileRenderer(config, new CommandLineOutput(), hashAlgorithm, mapLocalization);
