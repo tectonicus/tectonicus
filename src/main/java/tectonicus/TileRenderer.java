@@ -335,7 +335,8 @@ public class TileRenderer
 						setupWorldForLayer(layer, world);
 
 						// Set new tile cache for this layer
-						String optionString = FileTileCache.calcOptionsString(config, map) + "\nbiomeExtraction=" + world.getBiomeCache().getCacheKey();
+						String optionString = FileTileCache.calcOptionsString(config, map) + "\nbiomeExtraction=" + world.getBiomeCache().getCacheKey()
+								+ samplesCacheKey();
 						TileCache tileCache = CacheUtil.createTileCache(config.useCache(), optionString, layer.getImageFormat(), config.getCacheDir(), map, layer, hashAlgorithm);
 						try {
 							File baseTilesDir = DirUtils.getZoomDir(exportDir, layer, numZoomLevels);
@@ -386,7 +387,7 @@ public class TileRenderer
 					ItemModelDefinitionRegistry itemModels = new ItemModelDefinitionRegistry(world.getTexturePack());
 					ItemRegistry items = new ItemRegistry(world.getTexturePack());
 					String iconOptions = config.getRasteriserType() + "\n" + config.getColourDepth() + "\n"
-							+ config.getAlphaBits() + "\n" + config.getNumSamples();
+							+ config.getAlphaBits() + "\n" + config.getNumSamples() + samplesCacheKey();
 					if (!map.getLayers().isEmpty()) {
 						LayerConfig lastLayer = map.getLayers().getLast();
 						iconOptions += "\n" + lastLayer.useDefaultBlockConfig() + "\n" + lastLayer.getCustomBlockConfig()
@@ -1109,6 +1110,15 @@ public class TileRenderer
 		changedFileList = null;
 	}
 	
+	/**
+	 * The antialiasing actually applied, for cache keys. Only added when it is on, so caches rendered without it stay
+	 * valid; numSamples once had no effect offscreen, so tiles cached under it are re-rendered.
+	 */
+	private String samplesCacheKey()
+	{
+		return rasteriser.getSamples() > 0 ? "\nsamples=" + rasteriser.getSamples() : "";
+	}
+
 	public static File getImageFile(File dir, final int x, final int y, ImageFormat imageFormat)
 	{
 		final int xBin = x % 16;
