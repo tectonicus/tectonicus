@@ -67,6 +67,9 @@ public interface Rasteriser {
 	/** Dedicated video memory in bytes as reported by the driver, or -1 when it is not known. */
 	default long getVideoMemoryBytes() { return -1; }
 
+	/** Samples per pixel that tiles are actually rendered with: 0 without antialiasing. */
+	default int getSamples() { return 0; }
+
 	/** Video memory currently free, as reported by the driver, or -1 when it is not known. */
 	default long getAvailableVideoMemoryBytes() { return -1; }
 

@@ -25,6 +25,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.Configuration;
 import org.lwjgl.system.FunctionProvider;
 import org.lwjgl.system.JNI;
@@ -154,6 +155,12 @@ public class LwjglRasteriser implements Rasteriser {
 	private String eglDisplaySource = "";
 	
 	private final int width, height;
+
+	// Offscreen rendering draws into the multisampled framebuffer when antialiasing is on, and resolves it into the
+	// single-sample one before pixels are read back. Without antialiasing both name the single-sample framebuffer.
+	private int resolveFramebuffer;
+	private int multisampleFramebuffer;
+	private int samples;
 	private final Thread renderThread = Thread.currentThread();
 	private final int maxTextureSize;
 	private final long videoMemoryBytes;
@@ -354,7 +361,11 @@ public class LwjglRasteriser implements Rasteriser {
 			glBindRenderbuffer(GL_RENDERBUFFER, rboDepth);
 			glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, displayWidth, displayHeight);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rboDepth);
-		} else if (isMac && type == DisplayType.OFFSCREEN) {
+			checkFramebuffer("offscreen");
+			resolveFramebuffer = fbo;
+			if (numSamples > 0)
+				createMultisampleFramebuffer(numSamples, displayWidth, displayHeight);
+				} else if (isMac && type == DisplayType.OFFSCREEN) {
 			int fbo = glGenFramebuffersEXT();
 			glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, fbo);
 			int rbo = glGenRenderbuffersEXT();
@@ -365,11 +376,87 @@ public class LwjglRasteriser implements Rasteriser {
 			glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, rboDepth);
 			glRenderbufferStorageEXT(GL_RENDERBUFFER_EXT, GL_DEPTH_COMPONENT24, displayWidth, displayHeight);
 			glFramebufferRenderbufferEXT(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, GL_RENDERBUFFER_EXT, rboDepth);
+			if (numSamples > 0)
+				log.warn("numSamples is not supported for offscreen rendering on macOS; rendering without antialiasing");
 		}
 		
 		log.info("\tdisplay created ok");
 	}
 	
+	/**
+	 * Creates a multisampled framebuffer of the same size and formats as the offscreen one and draws into it from now
+	 * on. Falls back to rendering without antialiasing if the driver cannot make one.
+	 */
+	private void createMultisampleFramebuffer(int requestedSamples, int displayWidth, int displayHeight) {
+		int maxSamples = GL11.glGetInteger(GL30.GL_MAX_SAMPLES);
+		int count = Math.min(requestedSamples, maxSamples);
+		if (count < 2) {
+			log.warn("numSamples={} requested, but the driver supports {} samples; rendering without antialiasing",
+					requestedSamples, maxSamples);
+			glBindFramebuffer(GL_FRAMEBUFFER, resolveFramebuffer);
+			return;
+		}
+		clearGlErrors();
+		int fbo = glGenFramebuffers();
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		int colour = glGenRenderbuffers();
+		int depth = glGenRenderbuffers();
+		glBindRenderbuffer(GL_RENDERBUFFER, colour);
+		// Same colour format as the resolve target: a multisample blit between different formats is invalid.
+		GL30.glRenderbufferStorageMultisample(GL_RENDERBUFFER, count, GL_RGBA16, displayWidth, displayHeight);
+		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colour);
+		glBindRenderbuffer(GL_RENDERBUFFER, depth);
+		GL30.glRenderbufferStorageMultisample(GL_RENDERBUFFER, count, GL_DEPTH_COMPONENT24, displayWidth, displayHeight);
+		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+		int status = GL30.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+		if (status != GL30.GL_FRAMEBUFFER_COMPLETE || clearGlErrors()) {
+			log.warn("Could not create a {}x multisampled framebuffer (status 0x{}); rendering without antialiasing",
+					count, Integer.toHexString(status));
+			glBindFramebuffer(GL_FRAMEBUFFER, resolveFramebuffer);
+			GL30.glDeleteFramebuffers(fbo);
+			GL30.glDeleteRenderbuffers(colour);
+			GL30.glDeleteRenderbuffers(depth);
+			return;
+		}
+		multisampleFramebuffer = fbo;
+		samples = count;
+		if (count < requestedSamples)
+			log.info("numSamples={} requested; using the driver's maximum of {}", requestedSamples, count);
+		log.debug("\tantialiasing: {}x multisampling", count);
+	}
+
+	/** Reports a framebuffer the driver cannot draw to, which would otherwise only show up as blank tiles. */
+	private static void checkFramebuffer(String name) {
+		int status = GL30.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+		if (status != GL30.GL_FRAMEBUFFER_COMPLETE)
+			log.error("The {} framebuffer is incomplete (status 0x{}); tiles may come out blank", name, Integer.toHexString(status));
+	}
+
+	/**
+	 * Resolves the multisampled framebuffer into the single-sample one and leaves that bound for reading, so that
+	 * glReadPixels sees the antialiased image. Drawing continues into the multisampled framebuffer.
+	 */
+	private void resolveForRead(int x, int y, int w, int h) {
+		if (multisampleFramebuffer == 0)
+			return;
+		GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, multisampleFramebuffer);
+		GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, resolveFramebuffer);
+		GL30.glBlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+		GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, resolveFramebuffer);
+		GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, multisampleFramebuffer);
+	}
+
+	/** Puts the multisampled framebuffer back for reading too, after pixels have been read from the resolved one. */
+	private void endRead() {
+		if (multisampleFramebuffer != 0)
+			glBindFramebuffer(GL_FRAMEBUFFER, multisampleFramebuffer);
+	}
+
+	@Override
+	public int getSamples() {
+		return samples;
+	}
+
 	@Override
 	public void destroy() {
 		screenshotBuffer = null;
@@ -634,7 +721,9 @@ public class LwjglRasteriser implements Rasteriser {
 		ByteBuffer screenContentsBytes = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.LITTLE_ENDIAN);
 		IntBuffer screenContents = screenContentsBytes.asIntBuffer();
 		
+		resolveForRead(startX, startY, width, height);
 		glReadPixels(startX, startY, width, height, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, screenContents);
+		endRead();
 		
 		int[] pixels = new int[width * height];
 		screenContents.get(pixels);
@@ -657,7 +746,9 @@ public class LwjglRasteriser implements Rasteriser {
 		screenshotBuffer = reuseBuffer(screenshotBuffer, width * height * 4);
 		ByteBuffer screenContentsBytes = screenshotBuffer;
 		GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
+		resolveForRead(startX, startY, width, height);
 		glReadPixels(startX, startY, width, height, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, screenContentsBytes);
+		endRead();
 		return toImage(screenContentsBytes, width, height, imageFormat.hasAlpha());
 	}
 
@@ -689,9 +780,11 @@ public class LwjglRasteriser implements Rasteriser {
 				pixelPackBufferSizes[slot] = bytes;
 			}
 			GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
+			resolveForRead(startX, startY, width, height);
 			// With a pack buffer bound the last argument is an offset into it, and the call does not wait.
 			GL11.glReadPixels(startX, startY, width, height, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, 0L);
 		} finally {
+			endRead();
 			GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
 		}
 
