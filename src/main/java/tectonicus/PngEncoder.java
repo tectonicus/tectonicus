@@ -61,7 +61,7 @@ import java.util.zip.DeflaterOutputStream;
 /** PngEncoder - accepts an int[] array and encodes it to png format (output as a byte[])
  *  Each entry in the input array corresponds to a pixel, pixels are packed in ARGB format (8 bits each)
  * 
- *  Changes include removing any dependancy on AWT, and adding an option to encode the image flipped
+ *  Changes include removing any dependency on AWT, and adding an option to encode the image flipped
  *  vertically (so you can hand it data straight from an OpenGL pixel grab).
  *  
  * @author J. David Eisenberg, John Campbell
