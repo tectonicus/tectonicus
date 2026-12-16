@@ -129,47 +129,52 @@ public class ArmorStand implements BlockType
 	public void addEdgeGeometry(int x, int y, int z, BlockContext world, BlockTypeRegistry registry, RawChunk rawChunk, Geometry geometry)
 	{
                 for (ArmorStandEntity entity : rawChunk.getArmorStands()) {
-                        x = entity.getLocalX();
-                        y = entity.getLocalY();
-                        z = entity.getLocalZ();
+                        try {
+                                x = entity.getLocalX();
+                                y = entity.getLocalY();
+                                z = entity.getLocalZ();
                     
-                        float light = world.getLight(rawChunk, x, y + 1, z, LightFace.Top);
-                        final Vector4f colour = new Vector4f(light, light, light, 1);
+                                float light = world.getLight(rawChunk, x, y + 1, z, LightFace.Top);
+                                final Vector4f colour = new Vector4f(light, light, light, 1);
 
-                        if (!entity.getInvisible() && !entity.getNoBasePlate()) {
-                                buildBaseMesh(x, y, z, geometry, colour);
-                        }
-                        if (!entity.getInvisible()) {
-                                buildStandMesh(x, y, z, geometry, colour, entity.getYaw());
-				if (entity.isShowArms()) {
-					buildArmMesh(x, y, z, geometry, colour, entity, false);
-					buildArmMesh(x, y, z, geometry, colour, entity, true);
-				}
-                        }
+                                if (!entity.getInvisible() && !entity.getNoBasePlate()) {
+                                        buildBaseMesh(x, y, z, geometry, colour);
+                                }
+                                if (!entity.getInvisible()) {
+                                        buildStandMesh(x, y, z, geometry, colour, entity.getYaw());
+					if (entity.isShowArms()) {
+						buildArmMesh(x, y, z, geometry, colour, entity, false);
+						buildArmMesh(x, y, z, geometry, colour, entity, true);
+					}
+                                }
                         
-                        Item feetArmor = entity.getFeetArmor();
-                        Item legsArmor = entity.getLegsArmor();
-                        Item chestArmor = entity.getChestArmor();
-                        Item headArmor = entity.getHeadArmor();
+                                Item feetArmor = entity.getFeetArmor();
+                                Item legsArmor = entity.getLegsArmor();
+                                Item chestArmor = entity.getChestArmor();
+                                Item headArmor = entity.getHeadArmor();
                         
-                        if (feetArmor != null) {
-                                buildArmorMesh(x, y, z, world, registry, rawChunk, geometry, entity, colour, feetArmor, (byte)1, this::buildFeetArmorMesh);
-                        }
-                        if (legsArmor != null) {
-                                buildArmorMesh(x, y, z, world, registry, rawChunk, geometry, entity, colour, legsArmor, (byte)2, this::buildLegsArmorMesh);
-                        }
-			if (chestArmor != null) {
-				if ("minecraft:elytra".equals(chestArmor.id)) {
-					buildElytraMesh(x, y, z, geometry, colour, entity.getYaw());
-				} else {
-					buildArmorMesh(x, y, z, world, registry, rawChunk, geometry, entity, colour, chestArmor, (byte)1, this::buildChestArmorMesh);
+                                if (feetArmor != null) {
+                                        buildArmorMesh(x, y, z, world, registry, rawChunk, geometry, entity, colour, feetArmor, (byte)1, this::buildFeetArmorMesh);
+                                }
+                                if (legsArmor != null) {
+                                        buildArmorMesh(x, y, z, world, registry, rawChunk, geometry, entity, colour, legsArmor, (byte)2, this::buildLegsArmorMesh);
+                                }
+				if (chestArmor != null) {
+					if ("minecraft:elytra".equals(chestArmor.id)) {
+						buildElytraMesh(x, y, z, geometry, colour, entity.getYaw());
+					} else {
+						buildArmorMesh(x, y, z, world, registry, rawChunk, geometry, entity, colour, chestArmor, (byte)1, this::buildChestArmorMesh);
+					}
 				}
-			}
-                        if (headArmor != null) {
-                                buildArmorMesh(x, y, z, world, registry, rawChunk, geometry, entity, colour, headArmor, (byte)1, this::buildHeadArmorMesh);
+                                if (headArmor != null) {
+                                        buildArmorMesh(x, y, z, world, registry, rawChunk, geometry, entity, colour, headArmor, (byte)1, this::buildHeadArmorMesh);
+                                }
+				buildHeldShield(x, y, z, world, geometry, entity, colour, entity.getMainHandItem(), entity.isLeftHanded());
+				buildHeldShield(x, y, z, world, geometry, entity, colour, entity.getOffHandItem(), !entity.isLeftHanded());
+                        } catch (RuntimeException e) {
+                                // Leave out just this entity rather than the whole chunk.
+                                world.entityGeometryFailed(getName(), rawChunk, entity.getLocalX(), entity.getLocalY(), entity.getLocalZ(), e);
                         }
-			buildHeldShield(x, y, z, world, geometry, entity, colour, entity.getMainHandItem(), entity.isLeftHanded());
-			buildHeldShield(x, y, z, world, geometry, entity, colour, entity.getOffHandItem(), !entity.isLeftHanded());
                 }
 	}
         

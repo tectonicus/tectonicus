@@ -154,84 +154,14 @@ public class Chunk
 				{
 					if (mask.isVisible(x, y, z))
 					{
-						BlockType type;
-						RawChunk.BlockName namedBlock = rawChunk.getNamedBlock(x, y, z);
-						if (namedBlock != null)
+						try
 						{
-							if (namedBlock.isAir()) {
-								continue;
-							}
-
-							final String blockName = namedBlock.getName();
-							final BlockProperties properties = rawChunk.getBlockState(x, y, z);
-							RawChunk.ResolvedModels resolved = namedBlock.resolve(modelRegistry);
-							BlockStateWrapper stateWrapper = resolved.wrapper();
-							BlockProperties effectiveProperties = stateWrapper != null
-									? stateWrapper.getPropertiesWithDefaults(properties)
-									: properties;
-
-							// Blocks in the old registry either don't have models or they require special handling
-							type = registry.find(blockName);
-
-							if(type instanceof Air) { // If the type is air then no block was found in the old registry
-								final int worldX = (int)(coord.x * RawChunk.WIDTH + x);
-								final int worldY = rawChunk.getWorldY(y);
-								final int worldZ = (int)(coord.z * RawChunk.DEPTH + z);
-								if (resolved.singleVariant() != null) {
-									BlockState.getRandomWeightedModel(resolved.singleVariant(),
-													BlockState.createPositionRandom(blockName, effectiveProperties, worldX, worldY, worldZ))
-											.createGeometry(x, y, z, world, rawChunk, geometry);
-								} else {
-									if (stateWrapper == null)
-										continue;
-
-									for (BlockStateModel model : stateWrapper.getModels(effectiveProperties, worldX, worldY, worldZ)) {
-										model.createGeometry(x, y, z, world, rawChunk, geometry);
-									}
-								}
-							}
-							if ((blockName.equals("minecraft:campfire") || blockName.equals("minecraft:soul_campfire"))
-									&& effectiveProperties != null && Boolean.parseBoolean(effectiveProperties.get("lit"))) {
-								tectonicus.blockTypes.CampfireSmoke.addGeometry(x, y, z, world, rawChunk, geometry);
-							}
-							if (blockName.equals("minecraft:bubble_column")) {
-								tectonicus.blockTypes.BubbleColumnParticles.addGeometry(x, y, z, effectiveProperties, world, rawChunk, geometry);
-							}
-							if (blockName.equals("minecraft:potent_sulfur")) {
-								tectonicus.blockTypes.SulfurSpringParticles.addGeometry(x, y, z, effectiveProperties, world, rawChunk, geometry);
-							}
-
-							FlameParticles.addGeometry(x, y, z, blockName, effectiveProperties, world, rawChunk, geometry);
-
-							//Render a water block at this same location if waterlogged
-							if (Water.containsWater(blockName, effectiveProperties, stateWrapper)) {
-								registry.find("minecraft:water").addEdgeGeometry(x, y, z, world, registry, rawChunk, geometry);
-							}
+							addBlockGeometry(x, y, z, world, registry, modelRegistry);
 						}
-						else
+						catch (RuntimeException e)
 						{
-							final int blockId = rawChunk.getBlockId(x, y, z);
-							if (blockId == 0)
-								continue;
-							final int data = rawChunk.getBlockData(x, y, z);
-
-							type = registry.find(blockId, data);
-							if (blockId == 50 || blockId == 76)
-								FlameParticles.addLegacyTorchGeometry(x, y, z, blockId, data, world, rawChunk, geometry);
-							if (blockId == 94)
-								FlameParticles.addLegacyCircuitGeometry(x, y, z, blockId, data, world, rawChunk, geometry);
-						}
-
-						if (type != null && !(type instanceof Air))
-						{
-							if (x == 0 || y == 0 || z == 0 || x == RawChunk.WIDTH-1 || y == Minecraft.getChunkHeight()-1 || z == RawChunk.DEPTH-1)
-							{
-								type.addEdgeGeometry(x, y, z, world, registry, rawChunk, geometry);
-							}
-							else
-							{
-								type.addInteriorGeometry(x, y, z, world, registry, rawChunk, geometry);
-							}
+							// Leave just this block out rather than the whole chunk, or the render.
+							world.getGeometryFailures().blockFailed(describeBlock(x, y, z), rawChunk, x, y, z, e);
 						}
 					}
 				}
@@ -244,30 +174,31 @@ public class Chunk
 				String block = rawChunk.getBlockName(x, y, z);
 				if (block != null && block.equals(sign.getBlockName()) && mask.isVisible(x, y, z)
 						&& registry.find(block) instanceof Air && modelRegistry.getBlock(block) != null) {
-					SignTextRenderer.addModelText(sign, rawChunk.getBlockState(x, y, z), world, rawChunk, geometry);
+					try {
+						SignTextRenderer.addModelText(sign, rawChunk.getBlockState(x, y, z), world, rawChunk, geometry);
+					} catch (RuntimeException e) {
+						world.getGeometryFailures().entityFailed("sign text on " + block, rawChunk, x, y, z, e);
+					}
 				}
 			}
 		}
 
-		// Create painting geometry
-		BlockType type = registry.find(-1, 0);
-		if (type != null)
-			type.addEdgeGeometry(0, 0, 0, world, registry, rawChunk, geometry);
-		
-		// Create itemframe geometry
-		type = registry.find(-2, 0);
-		if (type != null)
-			type.addEdgeGeometry(0, 0, 0, world, registry, rawChunk, geometry);
-                
-		// Create armor stand geometry
-		type = registry.find(-3, 0);
-		if (type != null)
-			type.addEdgeGeometry(0, 0, 0, world, registry, rawChunk, geometry);
-
-		// Create cushion geometry
-		type = registry.find(-4, 0);
-		if (type != null)
-			type.addEdgeGeometry(0, 0, 0, world, registry, rawChunk, geometry);
+		// Paintings, item frames, armor stands and cushions. Each type skips its own failed entities; this
+		// catches a failure outside any single one, which leaves out only that type's entities in this chunk.
+		for (int entityTypeId = -1; entityTypeId >= -4; entityTypeId--)
+		{
+			BlockType type = registry.find(entityTypeId, 0);
+			if (type == null)
+				continue;
+			try
+			{
+				type.addEdgeGeometry(0, 0, 0, world, registry, rawChunk, geometry);
+			}
+			catch (RuntimeException e)
+			{
+				world.getGeometryFailures().entitiesFailed(type.getName(), coord, e);
+			}
+		}
 		
 		/*
 		for (int y=0; y<RawChunk.HEIGHT; y++)
@@ -328,6 +259,106 @@ public class Chunk
 		geometry.finalise();
 		
 		return true;
+	}
+	
+	/** Adds the geometry of the visible block at the given position in this chunk. */
+	private void addBlockGeometry(int x, int y, int z, World world, BlockTypeRegistry registry, BlockRegistry modelRegistry)
+	{
+		BlockType type;
+		RawChunk.BlockName namedBlock = rawChunk.getNamedBlock(x, y, z);
+		if (namedBlock != null)
+		{
+			if (namedBlock.isAir()) {
+				return;
+			}
+
+			final String blockName = namedBlock.getName();
+			final BlockProperties properties = rawChunk.getBlockState(x, y, z);
+			RawChunk.ResolvedModels resolved = namedBlock.resolve(modelRegistry);
+			BlockStateWrapper stateWrapper = resolved.wrapper();
+			BlockProperties effectiveProperties = stateWrapper != null
+					? stateWrapper.getPropertiesWithDefaults(properties)
+					: properties;
+
+			// Blocks in the old registry either don't have models or they require special handling
+			type = registry.find(blockName);
+
+			if(type instanceof Air) { // If the type is air then no block was found in the old registry
+				final int worldX = (int)(coord.x * RawChunk.WIDTH + x);
+				final int worldY = rawChunk.getWorldY(y);
+				final int worldZ = (int)(coord.z * RawChunk.DEPTH + z);
+				if (resolved.singleVariant() != null) {
+					BlockState.getRandomWeightedModel(resolved.singleVariant(),
+									BlockState.createPositionRandom(blockName, effectiveProperties, worldX, worldY, worldZ))
+							.createGeometry(x, y, z, world, rawChunk, geometry);
+				} else {
+					if (stateWrapper == null)
+						return;
+
+					for (BlockStateModel model : stateWrapper.getModels(effectiveProperties, worldX, worldY, worldZ)) {
+						model.createGeometry(x, y, z, world, rawChunk, geometry);
+					}
+				}
+			}
+			if ((blockName.equals("minecraft:campfire") || blockName.equals("minecraft:soul_campfire"))
+					&& effectiveProperties != null && Boolean.parseBoolean(effectiveProperties.get("lit"))) {
+				tectonicus.blockTypes.CampfireSmoke.addGeometry(x, y, z, world, rawChunk, geometry);
+			}
+			if (blockName.equals("minecraft:bubble_column")) {
+				tectonicus.blockTypes.BubbleColumnParticles.addGeometry(x, y, z, effectiveProperties, world, rawChunk, geometry);
+			}
+			if (blockName.equals("minecraft:potent_sulfur")) {
+				tectonicus.blockTypes.SulfurSpringParticles.addGeometry(x, y, z, effectiveProperties, world, rawChunk, geometry);
+			}
+
+			FlameParticles.addGeometry(x, y, z, blockName, effectiveProperties, world, rawChunk, geometry);
+
+			//Render a water block at this same location if waterlogged
+			if (Water.containsWater(blockName, effectiveProperties, stateWrapper)) {
+				registry.find("minecraft:water").addEdgeGeometry(x, y, z, world, registry, rawChunk, geometry);
+			}
+		}
+		else
+		{
+			final int blockId = rawChunk.getBlockId(x, y, z);
+			if (blockId == 0)
+				return;
+			final int data = rawChunk.getBlockData(x, y, z);
+
+			type = registry.find(blockId, data);
+			if (blockId == 50 || blockId == 76)
+				FlameParticles.addLegacyTorchGeometry(x, y, z, blockId, data, world, rawChunk, geometry);
+			if (blockId == 94)
+				FlameParticles.addLegacyCircuitGeometry(x, y, z, blockId, data, world, rawChunk, geometry);
+		}
+
+		if (type != null && !(type instanceof Air))
+		{
+			if (x == 0 || y == 0 || z == 0 || x == RawChunk.WIDTH-1 || y == Minecraft.getChunkHeight()-1 || z == RawChunk.DEPTH-1)
+			{
+				type.addEdgeGeometry(x, y, z, world, registry, rawChunk, geometry);
+			}
+			else
+			{
+				type.addInteriorGeometry(x, y, z, world, registry, rawChunk, geometry);
+			}
+		}
+	}
+
+	/** Names the block at the given position for a failure report, without risking another exception. */
+	private String describeBlock(int x, int y, int z)
+	{
+		try
+		{
+			RawChunk.BlockName namedBlock = rawChunk.getNamedBlock(x, y, z);
+			if (namedBlock != null)
+				return namedBlock.getName();
+			return "block id " + rawChunk.getBlockId(x, y, z) + ":" + rawChunk.getBlockData(x, y, z);
+		}
+		catch (RuntimeException e)
+		{
+			return "unknown block";
+		}
 	}
 	
 	public void unloadRaw()

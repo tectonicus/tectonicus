@@ -111,24 +111,29 @@ public class Cushion implements BlockType {
 	@Override
 	public void addEdgeGeometry(int x, int y, int z, BlockContext world, BlockTypeRegistry registry, RawChunk rawChunk, Geometry geometry) {
 		for (CushionEntity entity : rawChunk.getCushions()) {
-			String color = entity.color();
-			CushionTextures colorTextures = this.textures.get(color);
-			if (colorTextures == null)
-				colorTextures = this.textures.get("white");
-			if (colorTextures == null)
-				continue;
+			try {
+				String color = entity.color();
+				CushionTextures colorTextures = this.textures.get(color);
+				if (colorTextures == null)
+					colorTextures = this.textures.get("white");
+				if (colorTextures == null)
+					continue;
 
-			int blockX = (int)entity.localX();
-			int blockY = (int)entity.localY();
-			int blockZ = (int)entity.localZ();
-			float topLight = world.getLight(rawChunk.getChunkCoord(), blockX, blockY, blockZ, LightFace.Top);
-			float northSouthLight = world.getLight(rawChunk.getChunkCoord(), blockX, blockY, blockZ, LightFace.NorthSouth);
-			float eastWestLight = world.getLight(rawChunk.getChunkCoord(), blockX, blockY, blockZ, LightFace.EastWest);
+				int blockX = (int)entity.localX();
+				int blockY = (int)entity.localY();
+				int blockZ = (int)entity.localZ();
+				float topLight = world.getLight(rawChunk.getChunkCoord(), blockX, blockY, blockZ, LightFace.Top);
+				float northSouthLight = world.getLight(rawChunk.getChunkCoord(), blockX, blockY, blockZ, LightFace.NorthSouth);
+				float eastWestLight = world.getLight(rawChunk.getChunkCoord(), blockX, blockY, blockZ, LightFace.EastWest);
 
-			SubMesh cushion = new SubMesh();
-			addBox(cushion, colorTextures, topLight, northSouthLight, eastWestLight);
-			Mesh mesh = geometry.getMesh(colorTextures.top.texture, Geometry.MeshType.Solid);
-			cushion.pushTo(mesh, entity.localX(), entity.localY(), entity.localZ(), SubMesh.Rotation.None, 0);
+				SubMesh cushion = new SubMesh();
+				addBox(cushion, colorTextures, topLight, northSouthLight, eastWestLight);
+				Mesh mesh = geometry.getMesh(colorTextures.top.texture, Geometry.MeshType.Solid);
+				cushion.pushTo(mesh, entity.localX(), entity.localY(), entity.localZ(), SubMesh.Rotation.None, 0);
+			} catch (RuntimeException e) {
+				// Leave out just this entity rather than the whole chunk.
+				world.entityGeometryFailed(getName(), rawChunk, (int) entity.localX(), (int) entity.localY(), (int) entity.localZ(), e);
+			}
 		}
 	}
 

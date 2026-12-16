@@ -32,6 +32,16 @@ public interface BlockContext {
 	default boolean isMinecraft10SwampColors() { return false; }
 	default boolean isLegacyWater() { return true; }
 
+	/**
+	 * Called when drawing one entity, such as a painting or item frame, fails. A world being rendered records the
+	 * failure and leaves the entity out, so the render goes on; by default the exception is rethrown.
+	 *
+	 * @param x the entity's block x within the chunk
+	 * @param y the entity's block index in the chunk's height
+	 * @param z the entity's block z within the chunk
+	 */
+	default void entityGeometryFailed(String entityName, RawChunk rawChunk, int x, int y, int z, RuntimeException e) { throw e; }
+
 	int getBlockId(ChunkCoord chunkCoord, int x, int y, int z);
 	default int getBlockData(ChunkCoord chunkCoord, int x, int y, int z) { return 0; }
 

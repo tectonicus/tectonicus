@@ -257,6 +257,8 @@ public class TileRenderer
 		
 		changedFileList = new ChangeFile(new File(config.getOutputDir(), "changed.txt"));
 		Map<WorldConfig, WorldViewerAssets> viewerAssetsByWorld = new HashMap<>();
+		// Blocks, entities and chunks left out because drawing them failed, across all dimensions.
+		long geometryFailures = 0;
 		
 		for (DimensionConfig map : renderableDimensions)
 		{
@@ -409,6 +411,7 @@ public class TileRenderer
 				overlayExporter.write(new File(mapDir, OverlayExporter.FILE_NAME), world.getWorldDir().toPath(),
 						DirUtils.getDimensionDir(world.getWorldDir().toPath(), map.getDimensionInfo()));
 				overlayExporter = null;
+				geometryFailures += world.getGeometryFailures().getTotal();
 			} finally {
 				if (discoveredTiles != null) {
 					discoveredTiles.close();
@@ -444,6 +447,7 @@ public class TileRenderer
 		outputChangedFile();
 		
 		log.info("Render complete - total time "+time);
+		logGeometryFailureTotal(geometryFailures);
 		
 		return new Result(abort, outputHtmlFile);
 	}
@@ -463,6 +467,7 @@ public class TileRenderer
 		TempArea tempArea = new TempArea( new File(config.getCacheDir(), "temp") );
 		
 		changedFileList = new ChangeFile(new File(config.getOutputDir(), "changed.txt"));
+		long geometryFailures = 0;
 		
 		for (DimensionConfig map : renderableDimensions)
 		{
@@ -488,6 +493,7 @@ public class TileRenderer
 				FileViewCache viewCache = CacheUtil.createViewCache(config.getCacheDir(), map, mapTemp, hashAlgorithm, regionHashStore);
 				ViewRenderer viewRenderer = new ViewRenderer(rasteriser, viewCache, config.getNumDownsampleThreads(), map.getViewConfig());
 				viewRenderer.output(world, mapDir, viewsFile, changedFileList);
+				geometryFailures += world.getGeometryFailures().getTotal();
 			} finally {
 				mapTemp.delete();
 			}
@@ -499,6 +505,7 @@ public class TileRenderer
 		outputChangedFile();
 		
 		log.info("View render complete - total time "+time);
+		logGeometryFailureTotal(geometryFailures);
 		
 		return new Result(abort, null);
 	}
@@ -823,6 +830,15 @@ public class TileRenderer
 		regionHashStore.endRegion();
 	}
 	
+	/** Says how many blocks, entities and chunks were left out, after each dimension listed them in detail. */
+	private static void logGeometryFailureTotal(long failures)
+	{
+		if (failures > 0)
+			log.warn("{} could not be drawn and {} missing from the map; see the summary for each dimension above",
+					failures == 1 ? "1 block, entity or chunk" : String.format(java.util.Locale.ROOT, "%,d blocks, entities or chunks", failures),
+					failures == 1 ? "is" : "are");
+	}
+
 	private void renderBaseTiles(World world, tectonicus.configuration.DimensionConfig map, LayerConfig layer, File layerDir, HddTileList visibleTiles, HddTileList tiles, TileCache tileCache)
 	{
 		if (abort)
