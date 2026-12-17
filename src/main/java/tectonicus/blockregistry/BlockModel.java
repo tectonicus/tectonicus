@@ -83,7 +83,10 @@ public class BlockModel
 		try {
 			MeshUtil.addBakedBlock(world, rawChunk, x, y, z,
 					new BakedBlockStateModel(this, xRotation, yRotation, zRotation, false), geometry);
-		} catch (Exception e) {
+		} catch (RuntimeException e) {
+			// A world being rendered counts the failure and leaves out the block, so let it through.
+			if (world.recordsGeometryFailures())
+				throw e;
 			ChunkCoord cc = rawChunk.getChunkCoord();
 			log.error("Error adding block: {} in {} in {}", this.name, cc, RegionCoord.getFilenameFromChunkCoord(cc), e);
 		}

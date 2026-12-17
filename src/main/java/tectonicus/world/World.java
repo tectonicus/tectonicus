@@ -41,6 +41,7 @@ import tectonicus.chunk.Chunk;
 import tectonicus.chunk.OverworldLightmap;
 import tectonicus.chunk.NetherLightmap;
 import tectonicus.chunk.ChunkCoord;
+import tectonicus.chunk.GeometryFailures;
 import tectonicus.chunk.LightSample;
 import tectonicus.chunk.ChunkLocator;
 import tectonicus.configuration.Configuration;
@@ -226,6 +227,11 @@ public class World implements BlockContext, AutoCloseable
 	private final float cameraElevationRad;
 
 	private final Set<String> unknownBlocks; // Block names already warned about, so each is reported once
+	/** Blocks, entities and chunks left out of this dimension's render because drawing them failed. */
+	@Getter
+	private final GeometryFailures geometryFailures = new GeometryFailures();
+	// Set by drawing a chunk with something missing; see takeIncompleteDraw. Drawing is single threaded.
+	private boolean drewIncompleteChunk;
 
 	public World(Rasteriser rasteriser, tectonicus.configuration.DimensionConfig map, PlayerSkinCache playerSkinCache, Configuration config) {
 		this(rasteriser, map, null, playerSkinCache, config);
@@ -403,7 +409,9 @@ public class World implements BlockContext, AutoCloseable
 						try {
 							chunk.createGeometry(rasteriser, this, registry, modelRegistry, maskFactory, texturePack);
 						} catch (RuntimeException e) {
-							log.error("Failed to build geometry for chunk {},{}; it will be left out of this render", coord.x, coord.z, e);
+							// Single blocks and entities are already skipped inside createGeometry. This is a failure
+							// outside them, or a chunk where too many of them failed.
+							geometryFailures.chunkFailed(coord, e);
 							chunk.unloadGeometry();
 						} finally {
 							samples.end();
@@ -437,6 +445,7 @@ public class World implements BlockContext, AutoCloseable
 		try {
 			if (geometryBuilder != null)
 				geometryBuilder.close();
+			geometryFailures.logSummary("Dimension " + dimension);
 			tintSamples.remove();
 			flushGeometryCache();
 			daySkybox.destroy();
@@ -871,9 +880,23 @@ public class World implements BlockContext, AutoCloseable
 		}
 	}
 	
+	/**
+	 * Whether anything drawn since the last call included a chunk with blocks or entities missing, and starts
+	 * over. An image drawn with one should be written but not cached, so that the next run draws it again.
+	 */
+	public boolean takeIncompleteDraw()
+	{
+		boolean incomplete = drewIncompleteChunk;
+		drewIncompleteChunk = false;
+		return incomplete;
+	}
+
 	private void draw(Camera camera, List<ChunkCoord> visible, final boolean genAlphaMask)
 	{
 		List<Chunk> visibleChunks = buildVisibleGeometry(visible);
+		// Geometry is built by now, so any failure in these chunks has been recorded.
+		if (!drewIncompleteChunk && geometryFailures.anyIncomplete(visible))
+			drewIncompleteChunk = true;
 		//System.out.println("Num visible chunks: " + visibleChunks.size());
 		rasteriser.enableDepthTest(true);
 		rasteriser.setBlendFunc(BlendFunc.REGULAR);
@@ -1252,6 +1275,16 @@ public class World implements BlockContext, AutoCloseable
 
 		warnUnknownBlock(namedBlock.getName(), new Location(rawChunk.getChunkCoord(), x, y, z));
 		return modelRegistry.getBlock(defaultBlockName);
+	}
+
+	@Override
+	public boolean recordsGeometryFailures() {
+		return true;
+	}
+
+	@Override
+	public void entityGeometryFailed(String entityName, RawChunk rawChunk, int x, int y, int z, RuntimeException e) {
+		geometryFailures.entityFailed(entityName, rawChunk, x, y, z, e);
 	}
 
 	private void warnUnknownBlock(String name, Location location) {

@@ -142,6 +142,7 @@ public class ViewRenderer
                                 viewGraphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
                                 // Iterate over each section and capture it
+                                world.takeIncompleteDraw();
                                 boolean captured = true;
                                 sections:
                                 for (int y = 0; y < numVerticalSections; y++) {
@@ -177,6 +178,8 @@ public class ViewRenderer
                                         }
                                 }
                                 viewGraphics.dispose();
+                                // A view showing a chunk with blocks missing is written but not cached, so the next run draws it again.
+                                boolean complete = !world.takeIncompleteDraw();
 
                                 if (!captured) {
                                         // Leave the hash unrecorded so the view is retried next run instead of caching a partial image.
@@ -186,10 +189,16 @@ public class ViewRenderer
 
                                 File outputFile = ViewUtil.createViewFile(viewsDir, sign, imageFormat);
                                 // The sign object is reused for the next view, so hash it now and record it once the image is written.
-                                Runnable recordHash = viewCache.prepareHashWrite(sign, rasteriser, world, viewConfig);
+                                Runnable recordHash = complete ? viewCache.prepareHashWrite(sign, rasteriser, world, viewConfig) : null;
+                                if (!complete) {
+                                        log.warn("The view at ({}, {}, {}) shows blocks or entities that could not be drawn; it will be drawn again on the next run",
+                                                        sign.getX(), sign.getY(), sign.getZ());
+                                        viewCache.forgetHash(sign);
+                                }
                                 imageWriteQueue.write(outputFile, viewImage, imageFormat, imageCompression, () -> {
                                         changedFiles.writeLine(outputFile.getAbsolutePath());
-                                        recordHash.run();
+                                        if (recordHash != null)
+                                                recordHash.run();
                                 });
 			}
 		} catch (Exception e) {

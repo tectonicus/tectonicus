@@ -40,6 +40,12 @@ public interface TileCache {
 		writeImageCache(coord);
 	}
 
+	/**
+	 * Drops any record of this tile, so that the next run draws it again. For a tile drawn with blocks
+	 * missing, whose world data won't change when the failure is fixed.
+	 */
+	default void forgetImageCache(TileCoord coord) {}
+
 	default void updateTileDownsampleStatus(TileCoord coord, int zoomLevel, boolean empty) {
 		updateTileDownsampleStatus(coord, zoomLevel);
 	}

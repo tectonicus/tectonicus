@@ -257,6 +257,8 @@ public class TileRenderer
 		
 		changedFileList = new ChangeFile(new File(config.getOutputDir(), "changed.txt"));
 		Map<WorldConfig, WorldViewerAssets> viewerAssetsByWorld = new HashMap<>();
+		// Blocks, entities and chunks left out because drawing them failed, across all dimensions.
+		long geometryFailures = 0;
 		
 		for (DimensionConfig map : renderableDimensions)
 		{
@@ -409,6 +411,7 @@ public class TileRenderer
 				overlayExporter.write(new File(mapDir, OverlayExporter.FILE_NAME), world.getWorldDir().toPath(),
 						DirUtils.getDimensionDir(world.getWorldDir().toPath(), map.getDimensionInfo()));
 				overlayExporter = null;
+				geometryFailures += world.getGeometryFailures().getTotal();
 			} finally {
 				if (discoveredTiles != null) {
 					discoveredTiles.close();
@@ -444,6 +447,7 @@ public class TileRenderer
 		outputChangedFile();
 		
 		log.info("Render complete - total time "+time);
+		logGeometryFailureTotal(geometryFailures);
 		
 		return new Result(abort, outputHtmlFile);
 	}
@@ -463,6 +467,7 @@ public class TileRenderer
 		TempArea tempArea = new TempArea( new File(config.getCacheDir(), "temp") );
 		
 		changedFileList = new ChangeFile(new File(config.getOutputDir(), "changed.txt"));
+		long geometryFailures = 0;
 		
 		for (DimensionConfig map : renderableDimensions)
 		{
@@ -488,6 +493,7 @@ public class TileRenderer
 				FileViewCache viewCache = CacheUtil.createViewCache(config.getCacheDir(), map, mapTemp, hashAlgorithm, regionHashStore);
 				ViewRenderer viewRenderer = new ViewRenderer(rasteriser, viewCache, config.getNumDownsampleThreads(), map.getViewConfig());
 				viewRenderer.output(world, mapDir, viewsFile, changedFileList);
+				geometryFailures += world.getGeometryFailures().getTotal();
 			} finally {
 				mapTemp.delete();
 			}
@@ -499,6 +505,7 @@ public class TileRenderer
 		outputChangedFile();
 		
 		log.info("View render complete - total time "+time);
+		logGeometryFailureTotal(geometryFailures);
 		
 		return new Result(abort, null);
 	}
@@ -823,6 +830,15 @@ public class TileRenderer
 		regionHashStore.endRegion();
 	}
 	
+	/** Says how many blocks, entities and chunks were left out, after each dimension listed them in detail. */
+	private static void logGeometryFailureTotal(long failures)
+	{
+		if (failures > 0)
+			log.warn("{} could not be drawn and {} missing from the map; see the summary for each dimension above",
+					failures == 1 ? "1 block, entity or chunk" : String.format(java.util.Locale.ROOT, "%,d blocks, entities or chunks", failures),
+					failures == 1 ? "is" : "are");
+	}
+
 	private void renderBaseTiles(World world, tectonicus.configuration.DimensionConfig map, LayerConfig layer, File layerDir, HddTileList visibleTiles, HddTileList tiles, TileCache tileCache)
 	{
 		if (abort)
@@ -838,6 +854,7 @@ public class TileRenderer
 		setupInitialCamera(map);
 		
 		int done = 0;
+		int incompleteTiles = 0;
 		final int tileCount = tiles.size();
 		if (tileCount == 0) {
 			log.info("Base tile render complete: all {} tiles unchanged", String.format(java.util.Locale.ROOT, "%,d", visibleTiles.size()));
@@ -857,6 +874,7 @@ public class TileRenderer
 			OrthoCamera prefetchCamera = new OrthoCamera(rasteriser, tileWidth, tileHeight);
 
 			try {
+				world.takeIncompleteDraw();
 				// Column order within Morton blocks keeps neighbouring chunks in the geometry cache.
 				Iterator<TileCoord> order = new TileRenderOrder(tiles).iterator();
 				// Tiles after the one being drawn, with their visible chunks, whose geometry is being prefetched.
@@ -879,6 +897,7 @@ public class TileRenderer
 					rasteriser.clear(layer.getBackgroundColorRGB());
 
 					world.draw(camera, next.visible(), false, true);
+					boolean complete = !world.takeIncompleteDraw();
 
 					// Prefetch only once this tile's geometry is built, so that workers busy with a prefetch
 					// never hold up the draw. They build ahead while the GPU draws and the previous tile is saved.
@@ -889,7 +908,9 @@ public class TileRenderer
 					}
 
 					RenderedTile current = new RenderedTile(t, getImageFile(layerDir, t.x, t.y, imageFormat),
-							rasteriser.startScreenshot(0, 0, tileWidth, tileHeight, imageFormat));
+							rasteriser.startScreenshot(0, 0, tileWidth, tileHeight, imageFormat), complete);
+					if (!complete)
+						incompleteTiles++;
 					RenderedTile previous = pending;
 					pending = current;
 					if (previous != null)
@@ -923,12 +944,17 @@ public class TileRenderer
 			}
 
 			log.info("Base tile render complete: {}", progress.complete());
+			if (incompleteTiles > 0)
+				log.warn("{} {} blocks or entities that could not be drawn, so {} not cached and will be drawn again on the next run",
+						String.format(java.util.Locale.ROOT, "%,d", incompleteTiles), incompleteTiles == 1 ? "tile shows" : "tiles show",
+						incompleteTiles == 1 ? "it is" : "they are");
 		} finally {
 			progress.close();
 		}
 	}
 
-	private record RenderedTile(TileCoord coord, File outputFile, PendingScreenshot screenshot) {}
+	/** A drawn tile waiting to be saved. An incomplete one shows a chunk with blocks or entities missing. */
+	private record RenderedTile(TileCoord coord, File outputFile, PendingScreenshot screenshot, boolean complete) {}
 
 	/** A tile still to be drawn, with the chunks found visible from it so the draw need not search again. */
 	private record UpcomingTile(TileCoord coord, List<ChunkCoord> visible) {}
@@ -953,17 +979,26 @@ public class TileRenderer
 				} catch (IOException e) {
 					throw new IllegalStateException("Could not remove empty tile " + outputFile, e);
 				}
-				tileCache.writeImageCache(t, true);
+				recordTile(tileCache, tile, true);
 			} else {
 				// Only record the tile hash once the image is on disk, so a failed write is retried next run.
 				imageWriteQueue.write(outputFile, tileImage, imageFormat, layer.getImageCompressionLevel(), () -> {
 					changedFileList.writeLine(outputFile.getAbsolutePath());
-					tileCache.writeImageCache(t, false);
+					recordTile(tileCache, tile, false);
 				});
 			}
 		} else {
 			log.error("Error: Rasteriser.takeScreenshot gave us a null image (width:" + tileWidth + " height:" + tileHeight + " format:" + imageFormat + ")");
 		}
+	}
+
+	/** Caches a saved tile as up to date, unless it was drawn with something missing and so must be drawn again. */
+	private static void recordTile(TileCache tileCache, RenderedTile tile, boolean empty)
+	{
+		if (tile.complete())
+			tileCache.writeImageCache(tile.coord(), empty);
+		else
+			tileCache.forgetImageCache(tile.coord());
 	}
 
 	public static void setupCameraForTile(OrthoCamera camera, TileCoord tile, final int tileWidth, final int tileHeight, final float cameraAngleRads, final float cameraElevationRads, final int zoom)

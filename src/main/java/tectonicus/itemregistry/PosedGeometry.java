@@ -55,6 +55,12 @@ public class PosedGeometry extends Geometry {
 	@Override public Mesh getBaseMesh() { return wrap(super.getBaseMesh()); }
 	@Override public Mesh getMesh(Texture texture, MeshType type) { return wrap(super.getMesh(texture, type)); }
 
+	@Override
+	public void discardIncompleteFaces() {
+		transformedMeshes.values().forEach(Mesh::discardIncompleteFace);
+		super.discardIncompleteFaces();
+	}
+
 	private Mesh wrap(Mesh mesh) {
 		return transformedMeshes.computeIfAbsent(mesh, m -> new PosedMesh(m, transform, shading, transform.determinant3x3() < 0));
 	}
@@ -93,6 +99,12 @@ public class PosedGeometry extends Geometry {
 				}
 				vertexCount = 0;
 			}
+		}
+
+		@Override public void discardIncompleteFace() {
+			// A partly given face is still held here, so dropping it means forgetting it.
+			vertexCount = 0;
+			mesh.discardIncompleteFace();
 		}
 
 		private void swap(int a, int b) {

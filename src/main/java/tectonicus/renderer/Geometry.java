@@ -114,6 +114,20 @@ public class Geometry
 		}
 	}
 	
+	/**
+	 * Drops the vertices of any face that was only partly added, so a block or entity that fails while
+	 * drawing can't shift the faces added after it. Faces it finished drawing stay.
+	 */
+	public void discardIncompleteFaces()
+	{
+		baseMesh.discardIncompleteFace();
+		transparentMesh.discardIncompleteFace();
+		
+		for (Map<Texture, Mesh> meshMap : meshes.values())
+			for (Mesh m : meshMap.values())
+				m.discardIncompleteFace();
+	}
+	
 	public void finalise()
 	{
 		baseMesh.finalise();
