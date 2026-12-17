@@ -44,7 +44,7 @@ public class GeometryFailures
 	 * Failed blocks and entity passes after which a chunk is given up on and left out whole. A chunk where
 	 * nearly everything fails would otherwise try, and fail, every one of its blocks.
 	 */
-	public static final int MAX_FAILURES_PER_CHUNK = 64;
+	public static final int MAX_FAILURES_PER_CHUNK = 10;
 
 	/** Thrown to leave out a chunk in which too many blocks or entities failed to draw. */
 	public static class TooManyFailuresException extends RuntimeException
