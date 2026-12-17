@@ -407,7 +407,8 @@ public class World implements BlockContext, AutoCloseable
 						try {
 							chunk.createGeometry(rasteriser, this, registry, modelRegistry, maskFactory, texturePack);
 						} catch (RuntimeException e) {
-							// Single blocks and entities are already skipped inside createGeometry; this is a failure outside them.
+							// Single blocks and entities are already skipped inside createGeometry. This is a failure
+							// outside them, or a chunk where too many of them failed.
 							geometryFailures.chunkFailed(coord, e);
 							chunk.unloadGeometry();
 						} finally {
@@ -1258,6 +1259,11 @@ public class World implements BlockContext, AutoCloseable
 
 		warnUnknownBlock(namedBlock.getName(), new Location(rawChunk.getChunkCoord(), x, y, z));
 		return modelRegistry.getBlock(defaultBlockName);
+	}
+
+	@Override
+	public boolean recordsGeometryFailures() {
+		return true;
 	}
 
 	@Override

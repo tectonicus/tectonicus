@@ -132,6 +132,7 @@ public class Cushion implements BlockType {
 				cushion.pushTo(mesh, entity.localX(), entity.localY(), entity.localZ(), SubMesh.Rotation.None, 0);
 			} catch (RuntimeException e) {
 				// Leave out just this entity rather than the whole chunk.
+				geometry.discardIncompleteFaces();
 				world.entityGeometryFailed(getName(), rawChunk, (int) entity.localX(), (int) entity.localY(), (int) entity.localZ(), e);
 			}
 		}

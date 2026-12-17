@@ -42,6 +42,12 @@ public interface BlockContext {
 	 */
 	default void entityGeometryFailed(String entityName, RawChunk rawChunk, int x, int y, int z, RuntimeException e) { throw e; }
 
+	/**
+	 * Whether this context counts blocks that fail to draw, so that a block's own code should let the exception
+	 * through instead of logging it and carrying on.
+	 */
+	default boolean recordsGeometryFailures() { return false; }
+
 	int getBlockId(ChunkCoord chunkCoord, int x, int y, int z);
 	default int getBlockData(ChunkCoord chunkCoord, int x, int y, int z) { return 0; }
 

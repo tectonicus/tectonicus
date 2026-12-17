@@ -173,6 +173,7 @@ public class ArmorStand implements BlockType
 				buildHeldShield(x, y, z, world, geometry, entity, colour, entity.getOffHandItem(), !entity.isLeftHanded());
                         } catch (RuntimeException e) {
                                 // Leave out just this entity rather than the whole chunk.
+                                geometry.discardIncompleteFaces();
                                 world.entityGeometryFailed(getName(), rawChunk, entity.getLocalX(), entity.getLocalY(), entity.getLocalZ(), e);
                         }
                 }

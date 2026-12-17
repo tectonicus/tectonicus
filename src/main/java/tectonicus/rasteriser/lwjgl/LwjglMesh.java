@@ -117,6 +117,15 @@ public class LwjglMesh implements Mesh {
 	}
 
 	@Override
+	public void discardIncompleteFace() {
+		int extra = numVertices % 4;
+		if (extra == 0 || finalised)
+			return;
+		numVertices -= extra;
+		vertices.position(numVertices * STRIDE);
+	}
+
+	@Override
 	public void finalise() {
 		assert !finalised;
 		if (vertices != null) {

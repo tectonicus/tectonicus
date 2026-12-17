@@ -38,6 +38,21 @@ public class GeometryFailures
 	/** Failure kinds listed in the summary before the rest are counted as "more". */
 	static final int SUMMARY_LIMIT = 10;
 
+	/**
+	 * Failed blocks and entity passes after which a chunk is given up on and left out whole. A chunk where
+	 * nearly everything fails would otherwise try, and fail, every one of its blocks.
+	 */
+	public static final int MAX_FAILURES_PER_CHUNK = 64;
+
+	/** Thrown to leave out a chunk in which too many blocks or entities failed to draw. */
+	public static class TooManyFailuresException extends RuntimeException
+	{
+		public TooManyFailuresException(int failures, RuntimeException last)
+		{
+			super(String.format(Locale.ROOT, "Gave up on this chunk after %d blocks or entities in it failed to draw", failures), last);
+		}
+	}
+
 	public enum Kind
 	{
 		BLOCK("block"),

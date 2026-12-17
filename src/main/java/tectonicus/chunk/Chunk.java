@@ -145,6 +145,7 @@ public class Chunk
 		BlockMask mask = maskFactory.createMask(coord, rawChunk);
 		
 		geometry = new Geometry(rasteriser);
+		int failures = 0;
 		
 		for (int y=0; y<Minecraft.getChunkHeight(); y++)
 		{
@@ -162,6 +163,7 @@ public class Chunk
 						{
 							// Leave just this block out rather than the whole chunk, or the render.
 							world.getGeometryFailures().blockFailed(describeBlock(x, y, z), rawChunk, x, y, z, e);
+							failures = afterFailure(geometry, failures, e);
 						}
 					}
 				}
@@ -178,6 +180,7 @@ public class Chunk
 						SignTextRenderer.addModelText(sign, rawChunk.getBlockState(x, y, z), world, rawChunk, geometry);
 					} catch (RuntimeException e) {
 						world.getGeometryFailures().entityFailed("sign text on " + block, rawChunk, x, y, z, e);
+						failures = afterFailure(geometry, failures, e);
 					}
 				}
 			}
@@ -197,6 +200,7 @@ public class Chunk
 			catch (RuntimeException e)
 			{
 				world.getGeometryFailures().entitiesFailed(type.getName(), coord, e);
+				failures = afterFailure(geometry, failures, e);
 			}
 		}
 		
@@ -343,6 +347,19 @@ public class Chunk
 				type.addInteriorGeometry(x, y, z, world, registry, rawChunk, geometry);
 			}
 		}
+	}
+
+	/**
+	 * Drops whatever the failed block or entity half drew, and counts the failure. Once too many have failed,
+	 * gives up on the chunk: the exception leaves it out whole, as before blocks were skipped one at a time.
+	 */
+	static int afterFailure(Geometry geometry, int failuresSoFar, RuntimeException e)
+	{
+		geometry.discardIncompleteFaces();
+		int failures = failuresSoFar + 1;
+		if (failures >= GeometryFailures.MAX_FAILURES_PER_CHUNK)
+			throw new GeometryFailures.TooManyFailuresException(failures, e);
+		return failures;
 	}
 
 	/** Names the block at the given position for a failure report, without risking another exception. */

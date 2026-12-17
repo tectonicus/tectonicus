@@ -368,6 +368,7 @@ public class Painting implements BlockType
 				}
 			} catch (RuntimeException e) {
 				// Leave out just this entity rather than the whole chunk.
+				geometry.discardIncompleteFaces();
 				world.entityGeometryFailed(getName(), rawChunk, entity.getLocalX(), entity.getLocalY(), entity.getLocalZ(), e);
 			}
 		}

@@ -56,6 +56,13 @@ public interface Mesh {
 	}
 	
 	int getTotalVertices();
+
+	/**
+	 * Drops vertices at the end that do not make up a whole face, as left by a block or entity that failed
+	 * partway through drawing. Faces are quads, so one stray vertex would shift every face after it.
+	 * The default does nothing, for meshes that never hold vertices of their own.
+	 */
+	default void discardIncompleteFace() {}
 	
 	
 	void addVertex(Vector3f position, Vector4f colour, final float u, final float v);
