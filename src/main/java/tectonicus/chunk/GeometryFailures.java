@@ -14,10 +14,12 @@ import tectonicus.RegionCoord;
 import tectonicus.raw.RawChunk;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -52,6 +54,9 @@ public class GeometryFailures
 			super(String.format(Locale.ROOT, "Gave up on this chunk after %d blocks or entities in it failed to draw", failures), last);
 		}
 	}
+
+	// Chunks drawn with at least one block or entity left out, or left out whole.
+	private final Set<ChunkCoord> incompleteChunks = ConcurrentHashMap.newKeySet();
 
 	public enum Kind
 	{
@@ -89,6 +94,7 @@ public class GeometryFailures
 	public void blockFailed(String blockName, RawChunk rawChunk, int x, int y, int z, RuntimeException e)
 	{
 		blocks.increment();
+		markIncomplete(rawChunk.getChunkCoord());
 		record(Kind.BLOCK, blockName, location(rawChunk, x, y, z), e);
 	}
 
@@ -103,6 +109,7 @@ public class GeometryFailures
 	public void entityFailed(String entityName, RawChunk rawChunk, int x, int y, int z, RuntimeException e)
 	{
 		entities.increment();
+		markIncomplete(rawChunk.getChunkCoord());
 		record(Kind.ENTITY, entityName, location(rawChunk, x, y, z), e);
 	}
 
@@ -110,6 +117,7 @@ public class GeometryFailures
 	public void entitiesFailed(String entityName, ChunkCoord coord, RuntimeException e)
 	{
 		entities.increment();
+		markIncomplete(coord);
 		record(Kind.ENTITY, entityName, location(coord), e);
 	}
 
@@ -117,7 +125,28 @@ public class GeometryFailures
 	public void chunkFailed(ChunkCoord coord, RuntimeException e)
 	{
 		chunks.increment();
+		markIncomplete(coord);
 		record(Kind.CHUNK, "chunk", location(coord), e);
+	}
+
+	private void markIncomplete(ChunkCoord coord)
+	{
+		if (coord != null)
+			incompleteChunks.add(new ChunkCoord(coord));
+	}
+
+	/**
+	 * Whether any of these chunks is drawn with something missing. An image that shows one should not be
+	 * cached as up to date: the world data is unchanged, so a later run would otherwise never redraw it.
+	 */
+	public boolean anyIncomplete(Collection<ChunkCoord> coords)
+	{
+		if (incompleteChunks.isEmpty())
+			return false;
+		for (ChunkCoord coord : coords)
+			if (incompleteChunks.contains(coord))
+				return true;
+		return false;
 	}
 
 	private void record(Kind kind, String name, String location, RuntimeException e)

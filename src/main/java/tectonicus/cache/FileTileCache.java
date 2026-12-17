@@ -390,6 +390,14 @@ public class FileTileCache implements TileCache
 	}
 
 	@Override
+	public void forgetImageCache(TileCoord coord)
+	{
+		String key = "tile_" + coord.x + "_" + coord.y;
+		hashCache.remove(key);
+		emptyTiles.remove(key);
+	}
+
+	@Override
 	public void updateTileDownsampleStatus(TileCoord coord, int zoomLevel) {
 		updateTileDownsampleStatus(coord, zoomLevel, false);
 	}

@@ -230,6 +230,8 @@ public class World implements BlockContext, AutoCloseable
 	/** Blocks, entities and chunks left out of this dimension's render because drawing them failed. */
 	@Getter
 	private final GeometryFailures geometryFailures = new GeometryFailures();
+	// Set by drawing a chunk with something missing; see takeIncompleteDraw. Drawing is single threaded.
+	private boolean drewIncompleteChunk;
 
 	public World(Rasteriser rasteriser, tectonicus.configuration.DimensionConfig map, PlayerSkinCache playerSkinCache, Configuration config) {
 		this(rasteriser, map, null, playerSkinCache, config);
@@ -878,9 +880,23 @@ public class World implements BlockContext, AutoCloseable
 		}
 	}
 	
+	/**
+	 * Whether anything drawn since the last call included a chunk with blocks or entities missing, and starts
+	 * over. An image drawn with one should be written but not cached, so that the next run draws it again.
+	 */
+	public boolean takeIncompleteDraw()
+	{
+		boolean incomplete = drewIncompleteChunk;
+		drewIncompleteChunk = false;
+		return incomplete;
+	}
+
 	private void draw(Camera camera, List<ChunkCoord> visible, final boolean genAlphaMask)
 	{
 		List<Chunk> visibleChunks = buildVisibleGeometry(visible);
+		// Geometry is built by now, so any failure in these chunks has been recorded.
+		if (!drewIncompleteChunk && geometryFailures.anyIncomplete(visible))
+			drewIncompleteChunk = true;
 		//System.out.println("Num visible chunks: " + visibleChunks.size());
 		rasteriser.enableDepthTest(true);
 		rasteriser.setBlendFunc(BlendFunc.REGULAR);

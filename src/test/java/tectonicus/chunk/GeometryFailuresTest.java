@@ -160,6 +160,27 @@ class GeometryFailuresTest {
 	}
 
 	@Test
+	void remembersWhichChunksAreDrawnWithSomethingMissing()
+	{
+		GeometryFailures failures = new GeometryFailures();
+		RawChunk withBadBlock = chunkAt(1, 1);
+		ChunkCoord withBadEntities = new ChunkCoord(5, 5);
+		ChunkCoord leftOut = new ChunkCoord(-3, 7);
+		ChunkCoord fine = new ChunkCoord(9, 9);
+
+		assertFalse(failures.anyIncomplete(List.of(withBadBlock.getChunkCoord(), fine)));
+
+		failures.blockFailed("minecraft:chest", withBadBlock, 1, 2, 3, new IllegalStateException());
+		failures.entitiesFailed("painting", withBadEntities, new IllegalStateException());
+		failures.chunkFailed(leftOut, new IllegalStateException());
+
+		assertTrue(failures.anyIncomplete(List.of(fine, new ChunkCoord(1, 1))));
+		assertTrue(failures.anyIncomplete(List.of(new ChunkCoord(5, 5))));
+		assertTrue(failures.anyIncomplete(List.of(new ChunkCoord(-3, 7))));
+		assertFalse(failures.anyIncomplete(List.of(fine, new ChunkCoord(1, 2))));
+	}
+
+	@Test
 	void countsCorrectlyFromManyThreads() throws Exception {
 		GeometryFailures failures = new GeometryFailures();
 		RawChunk chunk = chunkAt(0, 0);

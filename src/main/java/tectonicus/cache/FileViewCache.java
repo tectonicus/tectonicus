@@ -28,7 +28,9 @@ import tectonicus.world.subset.UnionWorldSubset;
 import tectonicus.world.subset.WorldSubset;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.List;
 
@@ -201,6 +203,17 @@ public class FileViewCache
 		return () -> CacheUtil.writeCacheFile(file, hash);
 	}
 	
+	/** Drops any recorded hash for this view, so that the next run draws it again. */
+	public void forgetHash(Sign sign)
+	{
+		File file = findViewHashFile(cacheDir, sign);
+		try {
+			Files.deleteIfExists(file.toPath());
+		} catch (IOException e) {
+			log.warn("Could not remove view cache file {}; the view may not be redrawn next run", file, e);
+		}
+	}
+
 	private static File findViewHashFile(File baseDir, Sign sign)
 	{
 		String name = "view_"+sign.getX()+"_"+sign.getY()+"_"+sign.getZ()+".cache";
