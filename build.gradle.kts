@@ -38,7 +38,7 @@ dependencies {
 	val joglVersion = "2.6.0"
     val jacksonVersion = "3.3.0"
 	val logbackVersion = "1.6.8"
-	val h2Version = "2.5.252"
+	val h2Version = "2.6.260"
 	val webpImageIoVersion = "0.11.0"
 	val biomeExtractorVersion = "2.0.0"
 	val jnbtVersion = "2.0.1"
